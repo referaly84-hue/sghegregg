@@ -29,7 +29,7 @@ export interface PreMatchRiskEvaluation {
 
 export interface PreMatchAlertsContext {
   getDb: () => any;
-  save: () => void;
+  save: (dirtyKeys?: string | string[] | Set<string>) => void;
   S: () => string;
   team: (id: string) => any;
   tn: (id: string) => string;
@@ -435,6 +435,6 @@ export function scanPreMatchTgAlerts(
     }
   }
 
-  if (dirty) ctx.save();
+  if (dirty) ctx.save("preMatchTgAlerts");
   return { checkedFixtures, alertsQueued: sentItems.length, items: sentItems };
 }

@@ -2946,7 +2946,7 @@ __srvCtx.app.post("/api/club/transfer/respond", __srvCtx.needClub, (req, res) =>
     if (comment) t.clubComment = String(comment).slice(0, 200);
     const executed = executeTransferIfBothApproved(t);
     const isScheduled = t.status === "scheduled";
-    __srvCtx.save();
+    __srvCtx.save(["transfers", "teams", "budgetHistory"]);
     return res.json({
       ok: 1,
       approved: true,
@@ -2971,7 +2971,7 @@ __srvCtx.app.post("/api/club/transfer/respond", __srvCtx.needClub, (req, res) =>
         }
       } catch {}
     }
-    __srvCtx.save();
+    __srvCtx.save(["transfers", "clubDrama"]);
     return res.json({ ok: 1, rejected: true, message: `\u0412\u044B \u043E\u0442\u043A\u043B\u043E\u043D\u0438\u043B\u0438 \u0441\u0434\u0435\u043B\u043A\u0443 \u043F\u043E \u0438\u0433\u0440\u043E\u043A\u0443 ${t.playerName}.` });
   }
 });
@@ -2994,7 +2994,7 @@ __srvCtx.app.post("/api/club/transfer/cancel", __srvCtx.needClub, (req, res) => 
     return __srvCtx.fail(res, "Нельзя отменить заявку: по ней уже поступил ответ от клуба или администратора");
   }
   list.splice(idx, 1);
-  __srvCtx.save();
+  __srvCtx.save("transfers");
   return res.json({
     ok: 1,
     cancelled: true,
@@ -3006,7 +3006,7 @@ __srvCtx.app.post("/api/club/foreign-offer/respond", __srvCtx.needClub, (req, re
   const { offerId, action, comment } = req.body;
   try {
     const result = respondToForeignOffer(__srvCtx.db, offerId, action, req.tid, comment);
-    __srvCtx.save();
+    __srvCtx.save("transfers");
     res.json({ ok: 1, ...result });
   } catch (err) {
     __srvCtx.fail(res, err.message || "\u041E\u0448\u0438\u0431\u043A\u0430 \u043E\u0431\u0440\u0430\u0431\u043E\u0442\u043A\u0438 \u0437\u0430\u0440\u0443\u0431\u0435\u0436\u043D\u043E\u0433\u043E \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u044F");
@@ -3074,7 +3074,7 @@ __srvCtx.app.post("/api/club/scout-request", __srvCtx.admin, __srvCtx.needClub, 
       note: offer.scoutReport,
       foreignOfferId: offer.id
     });
-    __srvCtx.save();
+    __srvCtx.save(["foreignOffers", "transfers"]);
     const offerTypeDesc = offer.type === "loan"
       ? `аренда${offer.loanDurationLabel ? ` ${offer.loanDurationLabel}` : ""}${offer.loanUntilText ? ` до ${offer.loanUntilText}` : ""}`
       : "полноценный трансфер";
@@ -3139,7 +3139,7 @@ __srvCtx.app.post("/api/club/watchlist/add", __srvCtx.needClub, (req, res) => {
     addedTeamName
   };
   __srvCtx.db.clubWatchlist.unshift(entry);
-  __srvCtx.save();
+  __srvCtx.save("clubWatchlist");
   const watchlist = enrichClubWatchlist(req.tid);
   res.json({
     ok: 1,
@@ -3167,7 +3167,7 @@ __srvCtx.app.post("/api/club/watchlist/update", __srvCtx.needClub, (req, res) =>
   if (req.body?.note !== void 0) {
     w.note = __srvCtx.cleanTxt(String(req.body.note || ""), 300);
   }
-  __srvCtx.save();
+  __srvCtx.save("clubWatchlist");
   res.json({
     ok: 1,
     watchlist: enrichClubWatchlist(req.tid),
@@ -3186,7 +3186,7 @@ __srvCtx.app.post("/api/club/watchlist/remove", __srvCtx.needClub, (req, res) =>
     return true;
   });
   if (__srvCtx.db.clubWatchlist.length === before) return __srvCtx.fail(res, "Игрок не найден на карандаше", 404);
-  __srvCtx.save();
+  __srvCtx.save("clubWatchlist");
   res.json({
     ok: 1,
     watchlist: enrichClubWatchlist(req.tid),
@@ -3309,7 +3309,7 @@ __srvCtx.app.post("/api/club/coach-watchlist/add", __srvCtx.needClub, (req, res)
     addedTeamName
   };
   __srvCtx.db.clubCoachWatchlist.unshift(entry);
-  __srvCtx.save();
+  __srvCtx.save("clubCoachWatchlist");
   const coachWatchlist = enrichClubCoachWatchlist(req.tid, req.me?.role === "admin");
   res.json({
     ok: 1,
@@ -3337,7 +3337,7 @@ __srvCtx.app.post("/api/club/coach-watchlist/update", __srvCtx.needClub, (req, r
   if (req.body?.note !== void 0) {
     w.note = __srvCtx.cleanTxt(String(req.body.note || ""), 300);
   }
-  __srvCtx.save();
+  __srvCtx.save("clubCoachWatchlist");
   res.json({
     ok: 1,
     coachWatchlist: enrichClubCoachWatchlist(req.tid, req.me?.role === "admin"),
@@ -3356,7 +3356,7 @@ __srvCtx.app.post("/api/club/coach-watchlist/remove", __srvCtx.needClub, (req, r
     return true;
   });
   if (__srvCtx.db.clubCoachWatchlist.length === before) return __srvCtx.fail(res, "Тренер не найден на карандаше", 404);
-  __srvCtx.save();
+  __srvCtx.save("clubCoachWatchlist");
   res.json({
     ok: 1,
     coachWatchlist: enrichClubCoachWatchlist(req.tid, req.me?.role === "admin"),
@@ -3432,7 +3432,7 @@ __srvCtx.app.post("/api/club/free-agent/sign", __srvCtx.needClub, (req, res) => 
   if (!isMgramTr && !__srvCtx.getTransferCooldownSummary(__srvCtx.db, trActor.actorKey).cooldownRemainingMs) {
     __srvCtx.recordTransferAdCooldown(__srvCtx.db, trActor.actorKey);
   }
-  __srvCtx.save();
+  __srvCtx.save("transfers");
   res.json({
     ok: 1,
     pending: true,
@@ -3470,7 +3470,7 @@ __srvCtx.app.post("/api/admin/transfer-window", __srvCtx.admin, (req, res) => {
   } else {
     return __srvCtx.fail(res, "Укажите action: 'open' или 'close'");
   }
-  __srvCtx.save();
+  __srvCtx.save("settings");
   res.json({
     ok: 1,
     transferWindow: getTransferWindowState(),
@@ -4283,7 +4283,7 @@ __srvCtx.app.post("/api/admin/transfermarkt/apply", __srvCtx.admin, async (req, 
       }
       __srvCtx.syncPlayerAges();
       __srvCtx.invalidateAgg();
-      __srvCtx.save();
+      __srvCtx.save("players");
       return res.json({
         ok: 1,
         freeAgents: true,
@@ -4510,7 +4510,7 @@ __srvCtx.app.post("/api/admin/transfermarkt/apply", __srvCtx.admin, async (req, 
     __srvCtx.ensureStadiumsSynced();
     __srvCtx.syncPlayerAges();
     __srvCtx.invalidateAgg();
-    __srvCtx.save();
+    __srvCtx.save(["squads", "staff", "players"]);
 
     res.json({
       ok: 1,
@@ -4541,7 +4541,7 @@ __srvCtx.app.post("/api/admin/transfers/clear-offers", __srvCtx.admin, (req, res
   const reqCount = reqBefore - __srvCtx.db.transferRequests.length;
   const foreignCount = foBefore - __srvCtx.db.foreignOffers.length;
   const pendingCount = trBefore - __srvCtx.db.transfers.length;
-  __srvCtx.save();
+  __srvCtx.save(["transferRequests", "foreignOffers", "transfers", "foreignScoutDecisions"]);
   res.json({
     ok: 1,
     requests: reqCount,
@@ -4559,7 +4559,7 @@ __srvCtx.app.post("/api/admin/players/clear-all", __srvCtx.admin, async (req, re
   __srvCtx.db.foreignOffers = [];
   __srvCtx.db.foreignScoutDecisions = [];
   __srvCtx.db.scoutWatchlist = {};
-  __srvCtx.save();
+  __srvCtx.save(["transferRequests", "foreignOffers", "transfers", "foreignScoutDecisions", "players", "squads", "lineups", "scoutWatchlist"]);
   res.json({ ok: 1, cleared: count, message: `\u0412\u0441\u0435 \u0438\u0433\u0440\u043E\u043A\u0438 (${count}) \u0443\u0441\u043F\u0435\u0448\u043D\u043E \u0443\u0434\u0430\u043B\u0435\u043D\u044B \u0438\u0437 \u0431\u0430\u0437\u044B \u0434\u0430\u043D\u043D\u044B\u0445.` });
 });
 __srvCtx.app.post("/api/admin/foreign-offers/generate", __srvCtx.admin, async (req, res) => {
@@ -4619,7 +4619,7 @@ __srvCtx.app.post("/api/admin/foreign-offers/generate", __srvCtx.admin, async (r
       foreignOfferId: offer.id
     };
     __srvCtx.db.transfers.push(foreignTrObj);
-    __srvCtx.save();
+    __srvCtx.save(["foreignOffers", "transfers"]);
     __srvCtx.tgNotifyTransferOffer(foreignTrObj);
     res.json({ ok: 1, offer, message: `\u041E\u0444\u0444\u0435\u0440 \u043E\u0442 \xAB${offer.buyerClub}\xBB \u0441\u0444\u043E\u0440\u043C\u0438\u0440\u043E\u0432\u0430\u043D.` });
   } catch (err: any) {
@@ -4636,14 +4636,14 @@ __srvCtx.app.post("/api/admin/transfer", __srvCtx.admin, (req, res) => {
       t.clubApproval = "approved";
     }
     const executed = executeTransferIfBothApproved(t);
-    __srvCtx.save();
+    __srvCtx.save("transfers");
     res.json({ ok: 1, approved: true, executed, scheduled: t.status === "scheduled", isRplToRpl: t.isRplToRpl, clubApproval: t.clubApproval });
   } else {
     t.adminApproval = "rejected";
     t.status = "rejected";
     delete t.scheduledForNextWindow;
     t.rejectReason = "\u041E\u0442\u043A\u043B\u043E\u043D\u0435\u043D\u043E \u0430\u0434\u043C\u0438\u043D\u0438\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u043E\u043C";
-    __srvCtx.save();
+    __srvCtx.save("transfers");
     res.json({ ok: 1, rejected: true });
   }
 });
@@ -4657,7 +4657,7 @@ __srvCtx.app.post("/api/admin/transfer/respond", __srvCtx.admin, (req, res) => {
     if (linkedOffer && (linkedOffer.status === "pending" || (action !== "approve" && linkedOffer.status === "scheduled"))) {
       try {
         const result: any = respondToForeignOffer(__srvCtx.db, linkedOffer.id, action === "approve" ? "accept" : "reject");
-        __srvCtx.save();
+        __srvCtx.save(["transfers", "foreignOffers"]);
         const isScheduled = result?.status === "scheduled" || !!result?.scheduled;
         const isExecuted = action === "approve" && !isScheduled;
         return res.json({
@@ -4695,7 +4695,7 @@ __srvCtx.app.post("/api/admin/transfer/respond", __srvCtx.admin, (req, res) => {
         t.adminApproval = "rejected";
         t.status = "rejected";
         t.rejectReason = `Игрок уже подписан клубом «${__srvCtx.tn(p.teamId)}»`;
-        __srvCtx.save();
+        __srvCtx.save("transferRequests");
         return __srvCtx.fail(res, `Игрок ${p.name} уже подписан клубом «${__srvCtx.tn(p.teamId)}»`);
       }
     }
@@ -4705,7 +4705,7 @@ __srvCtx.app.post("/api/admin/transfer/respond", __srvCtx.admin, (req, res) => {
     }
     const executed = executeTransferIfBothApproved(t);
     const isScheduled = t.status === "scheduled";
-    __srvCtx.save();
+    __srvCtx.save("transferRequests");
     res.json({
       ok: 1,
       approved: true,
@@ -4725,7 +4725,7 @@ __srvCtx.app.post("/api/admin/transfer/respond", __srvCtx.admin, (req, res) => {
     t.status = "rejected";
     delete t.scheduledForNextWindow;
     t.rejectReason = "Отклонено администратором";
-    __srvCtx.save();
+    __srvCtx.save("transfers");
     res.json({ ok: 1, rejected: true, message: "Сделка отклонена администратором" });
   }
 });
@@ -4739,7 +4739,7 @@ __srvCtx.app.post("/api/admin/transfer/ai-advice", __srvCtx.admin, async (req, r
   try {
     const advice = await getTransferAiAdvice(t, p, fromT, toT);
     t.aiAdvice = advice;
-    __srvCtx.save();
+    __srvCtx.save("transfers");
     res.json({ ok: 1, advice, transferId: t.id });
   } catch (e: any) {
     res.status(Number(e?.status) || 503).json({ error: e?.message || "\u041E\u0448\u0438\u0431\u043A\u0430 \u0433\u0435\u043D\u0435\u0440\u0430\u0446\u0438\u0438 \u0441\u043E\u0432\u0435\u0442\u0430" });
@@ -4808,7 +4808,7 @@ __srvCtx.app.post("/api/admin/transfer/direct", __srvCtx.admin, (req, res) => {
   if (!isRplToRpl || force) {
     const executed = executeTransferIfBothApproved(trObj);
     const isScheduled = trObj.status === "scheduled";
-    __srvCtx.save();
+    __srvCtx.save(["transfers", "players", "squads", "teams", "budgetHistory", "lineups"]);
     return res.json({
       ok: 1,
       executed,
@@ -4820,7 +4820,7 @@ __srvCtx.app.post("/api/admin/transfer/direct", __srvCtx.admin, (req, res) => {
         : `\u0421\u0434\u0435\u043B\u043A\u0430 \u0441\u043E\u0433\u043B\u0430\u0441\u043E\u0432\u0430\u043D\u0430! \u0422\u0430\u043A \u043A\u0430\u043A \u0442\u0440\u0430\u043D\u0441\u0444\u0435\u0440\u043D\u043E\u0435 \u043E\u043A\u043D\u043E \u0437\u0430\u043A\u0440\u044B\u0442\u043E, \u0438\u0433\u0440\u043E\u043A ${p.name} \u043F\u0435\u0440\u0435\u0439\u0434\u0451\u0442 \u0432 \xAB${toTeam.name}\xBB (${feeStr}) \u043F\u0440\u0438 \u043E\u0442\u043A\u0440\u044B\u0442\u0438\u0438 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0422\u041E.`
     });
   }
-  __srvCtx.save();
+  __srvCtx.save("transfers");
   __srvCtx.tgNotifyTransferOffer(trObj);
   res.json({
     ok: 1,
@@ -5044,7 +5044,7 @@ __srvCtx.app.post("/api/club/transfer-request", __srvCtx.needClub, async (req, r
   if (!isMgramTr && !__srvCtx.getTransferCooldownSummary(__srvCtx.db, trActor.actorKey).cooldownRemainingMs) {
     __srvCtx.recordTransferAdCooldown(__srvCtx.db, trActor.actorKey);
   }
-  __srvCtx.save();
+  __srvCtx.save("transferRequests");
   for (const reqItem of createdRequests) {
     __srvCtx.tgNotifyTransferOffer(reqItem);
   }
@@ -5073,7 +5073,7 @@ __srvCtx.app.post("/api/club/transfer-request/cancel", __srvCtx.needClub, (req, 
     return __srvCtx.fail(res, "Нельзя отменить заявку: администратор уже принял по ней решение");
   }
   list.splice(idx, 1);
-  __srvCtx.save();
+  __srvCtx.save("transferRequests");
   return res.json({
     ok: 1,
     cancelled: true,
@@ -5160,7 +5160,7 @@ ${competingNote}
     }
     r.aiVerdict = parsed;
   }
-  __srvCtx.save();
+  __srvCtx.save("transferRequests");
   res.json({
     ok: 1,
     checkedCount: targetRequests.length,
@@ -5178,7 +5178,7 @@ __srvCtx.app.post("/api/admin/transfer-requests/resolve", __srvCtx.admin, (req, 
   const buyer = __srvCtx.team(r.clubId);
   if (action === "approve") {
     const out = finalizeApprovedTransferRequest(r);
-    __srvCtx.save();
+    __srvCtx.save("transferRequests");
     return res.json({
       ok: 1,
       status: r.status,
@@ -5199,7 +5199,7 @@ __srvCtx.app.post("/api/admin/transfer-requests/resolve", __srvCtx.admin, (req, 
       delete linkedTr.scheduledForNextWindow;
       linkedTr.rejectReason = r.rejectReason;
     }
-    __srvCtx.save();
+    __srvCtx.save(["transferRequests", "transfers"]);
     return res.json({ ok: 1, status: r.status, budget: buyer?.budget, message: "Заявка отклонена" });
   }
 });
@@ -5377,7 +5377,7 @@ ${offersSummary}
   for (const o of offersList) {
     o.competitionAiVerdict = aiVerdict;
   }
-  __srvCtx.save();
+  __srvCtx.save("foreignOffers");
   res.json({
     ok: 1,
     aiVerdict,

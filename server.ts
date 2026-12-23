@@ -785,9 +785,15 @@ app.use(async (req, res, next) => {
   }
   req.me = session;
   (req as any).canManageTeam = (tid: string) => __srvCtx.canManageClubId(session, tid);
-  __srvCtx.aiCtx.run({ ai: session?.role === "admin", calls: 0 }, () => {
+  const runNext = () => {
     if (stabilityCtrl) return stabilityCtrl.requestMonitorMiddleware(req, res, next);
     next();
+  };
+  __srvCtx.aiCtx.run({ ai: session?.role === "admin", calls: 0 }, () => {
+    if (typeof __srvCtx.durableHttpSaveMiddleware === "function") {
+      return __srvCtx.durableHttpSaveMiddleware(req, res, runNext);
+    }
+    runNext();
   });
 });
 
@@ -860,12 +866,12 @@ registerPublicRoutesModule(app, serverCtx);
 await __srvCtx.initOrReloadDatabaseStorage({ isBoot: true });
 
 if (!db?._wipedEmpty) {
-if (ensureAdsgramBlocksSyncedToCode(db)) __srvCtx.saveNow();
-if (__srvCtx.ensureDualTimes()) __srvCtx.save();
+if (ensureAdsgramBlocksSyncedToCode(db)) __srvCtx.saveNow(false, "settings");
+if (__srvCtx.ensureDualTimes()) __srvCtx.save(["settings", "fixtures"]);
 if (!db.settings.clubFriendliesPurgedV1) {
   const purged = __srvCtx.purgeAllClubFriendlies();
   db.settings.clubFriendliesPurgedV1 = true;
-  __srvCtx.saveNow();
+  __srvCtx.saveNow(false, ["settings", "fixtures", "friendlyRequests"]);
   if (purged > 0) console.log(`[friendlies] Удалено товарищеских матчей: ${purged}`);
 }
 if (!db.settings.nationalFriendliesAndSquadsClearedV1) {
@@ -881,7 +887,7 @@ if (!db.settings.nationalFriendliesAndSquadsClearedV1) {
   ntU21.current.final = [];
   ntU21.current.stage = "extended";
   db.settings.nationalFriendliesAndSquadsClearedV1 = true;
-  __srvCtx.saveNow();
+  __srvCtx.saveNow(false, ["settings", "fixtures", "friendlyRequests", "nationalTeam", "nationalTeamU21"]);
   console.log(`[national] Очищены товарищеские матчи и составы сборных (клубных удалено: ${purged})`);
 }
 }
@@ -904,7 +910,7 @@ if (!db?._wipedEmpty && !db.settings.clearStale429ErrorsV1) {
   const clearedErrs = clearStaleFixtureAiErrors();
   db.settings.clearStale429ErrorsV1 = true;
   if (clearedErrs > 0) console.log(`[ai] Очищены старые ошибки квоты 429 у матчей: ${clearedErrs}`);
-  __srvCtx.saveNow();
+  __srvCtx.saveNow(false, ["settings", "fixtures"]);
 }
 
 if (!db?._wipedEmpty) {
@@ -950,7 +956,7 @@ if (!db?._wipedEmpty) {
     if (cleared > 0) console.log(`[ai] Обнаружен новый API-ключ — сброшены ошибки у матчей: ${cleared}`);
     normChanged = true;
   }
-  if (normChanged) __srvCtx.saveNow();
+  if (normChanged) __srvCtx.saveNow(false, ["settings", "fixtures"]);
 }
 
 if (!db?._wipedEmpty) {
@@ -959,14 +965,16 @@ if (!db?._wipedEmpty) {
   const ntSync = __srvCtx.syncNationalTeamFixtures();
   const frSync = __srvCtx.ensureApprovedFriendlyFixtures();
   const u21Sync = __srvCtx.removeSeniorCalledFromU21() > 0;
-  if (exp || age2 || ntSync || frSync || u21Sync) __srvCtx.save();
+  if (exp || age2 || ntSync || frSync || u21Sync) {
+    __srvCtx.save(["friendlyRequests", "players", "fixtures", "nationalTeam", "nationalTeamU21"]);
+  }
 }
 
 function runDailySyncTick() {
   try {
     const exp = __srvCtx.expireFriendlies();
     const age2 = __srvCtx.syncPlayerAges();
-    if (exp || age2) __srvCtx.save();
+    if (exp || age2) __srvCtx.save(["friendlyRequests", "players"]);
   } catch (err: any) {
     console.error("daily sync:", err?.message);
   }
@@ -1018,7 +1026,7 @@ async function reconcileDesyncedCompletedMatches() {
       }
       __srvCtx.invalidateAgg();
       if (__srvCtx.pgActive) await __srvCtx.pgFlush(() => db);
-      else __srvCtx.saveNow(false);
+      else __srvCtx.saveNow(false, ["fixtures", "players", "lineups", "cupState2026", "staffDiscipline"]);
       console.log(`Восстановлено ${recovered} сыгранных матчей, не попавших в fixtures.`);
     }
     return recovered;
@@ -1042,7 +1050,7 @@ function runAutoStartTick() {
     __srvCtx.maybeAutoStartSeasonBreak();
     const chNt = __srvCtx.syncNationalTeamFixtures();
     const chFr = __srvCtx.ensureApprovedFriendlyFixtures();
-    if (chNt || chFr) __srvCtx.save();
+    if (chNt || chFr) __srvCtx.save(["fixtures", "friendlyRequests", "nationalTeam", "nationalTeamU21", "settings"]);
   } catch (e: any) {
     console.error("auto sync nt/friendly:", e?.message);
   }
@@ -1244,8 +1252,11 @@ function stopBackgroundWorkers() {
 
 var shutdown = async () => {
   stopBackgroundWorkers();
-  __srvCtx.saveNow(true);
-  await Promise.race([__srvCtx.pgFlush(() => db), new Promise((r) => setTimeout(r, 8e3))]);
+  if (__srvCtx.pgActive) {
+    await Promise.race([__srvCtx.pgFlush(() => db), new Promise((r) => setTimeout(r, 8e3))]);
+  } else {
+    __srvCtx.saveNow(true);
+  }
   process.exit(0);
 };
 
@@ -1253,10 +1264,21 @@ process.on("SIGINT", shutdown);
 
 process.on("SIGTERM", shutdown);
 
+function makeScopedSave(defaultKeys: string[]) {
+  return (overrideKeys?: string | string[] | Set<string>) => {
+    __srvCtx.save(overrideKeys && (typeof overrideKeys === "string" || Array.isArray(overrideKeys) || overrideKeys instanceof Set) ? overrideKeys : defaultKeys);
+  };
+}
+
 function getAdsCtx(): AdServerContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave([
+      "settings", "playerTalks", "budgetHistory", "telegramUsers", "telegramClubLinks",
+      "ownerProfiles", "predictionWallets", "predictions", "fixtures", "predictionSeasonAwards",
+      "predictionLeagues", "sponsorCycles", "friendlyAdUsage", "friendlyRequests", "interviewUsage",
+      "nationalTeam", "nationalTeamU21", "adStats", "flyeroPasses", "linkniWebhooks", "linkniClaimedRefs", "adErrorLogs"
+    ]),
     S: __srvCtx.S,
     team: __srvCtx.team,
     tn: __srvCtx.tn,
@@ -1288,7 +1310,7 @@ registerAdsAndPredictionsRoutes(app, getAdsCtx());
 function getLogisticsCtx(): AwayLogisticsServerContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave(["awayLogistics", "budgetHistory"]),
     S: __srvCtx.S,
     team: __srvCtx.team,
     tn: __srvCtx.tn,
@@ -1315,7 +1337,7 @@ registerAwayLogisticsRoutes(app, getLogisticsCtx());
 function getFinesCtx(): FinesFairPlayContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave(["clubFines", "clubFairPlayAdjustments", "clubFinesProcessed", "budgetHistory", "clubNotifications", "teams"]),
     S: __srvCtx.S,
     team: __srvCtx.team,
     tn: __srvCtx.tn,
@@ -1336,7 +1358,7 @@ registerFinesFairPlayRoutes(app, getFinesCtx());
 function getBonusesCtx(): MatchBonusContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave(["matchBonuses", "budgetHistory", "clubNotifications", "teams"]),
     S: __srvCtx.S,
     team: __srvCtx.team,
     tn: __srvCtx.tn,
@@ -1363,7 +1385,7 @@ registerMatchBonusesRoutes(app, getBonusesCtx());
 function getRelationshipsCtx(): RelationshipsContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave(["playerRelationships", "clubFavoritePlayers", "clubNotifications", "playerMorale"]),
     S: __srvCtx.S,
     uid: __srvCtx.uid,
     team: __srvCtx.team,
@@ -1395,7 +1417,7 @@ registerRelationshipsRoutes(app, getRelationshipsCtx());
 function getDramaCtx(): ClubDramaContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave(["coachPressures", "coachDirectorRelations", "clubConflicts", "clubScandals", "coachResignations", "staff", "teams", "clubNotifications", "clubFanRatings", "clubFavoritePlayers", "playerMorale", "playerRelationships"]),
     S: __srvCtx.S,
     uid: __srvCtx.uid,
     todayMsk: __srvCtx.todayMsk,
@@ -1430,7 +1452,7 @@ registerClubDramaRoutes(app, getDramaCtx());
 function getMoraleCtx(): PlayerMoraleContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave(["playerMorale", "playerTalks"]),
     S: __srvCtx.S,
     team: __srvCtx.team,
     tn: __srvCtx.tn,
@@ -1464,7 +1486,7 @@ registerPlayerMoraleRoutes(app, getMoraleCtx());
 function getClubBankCtx(): ClubBankContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave(["clubBank", "budgetHistory", "foreignOffers", "transfers"]),
     team: __srvCtx.team,
     tn: __srvCtx.tn,
     compName: (id: string) => db.comps?.find((c: any) => c.id === id)?.name || id,
@@ -1483,7 +1505,7 @@ registerClubBankRoutes(app, getClubBankCtx());
 function getCampsCtx(): CampsTournamentsContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave(["trainingCamps", "tournaments", "fixtures", "budgetHistory", "clubNotifications", "internationalBreaks"]),
     S: __srvCtx.S,
     getCurrentGameDate: __srvCtx.getCurrentGameDate,
     team: __srvCtx.team,
@@ -1586,7 +1608,7 @@ registerAdvancedStatsRoutes(app, getAdvancedStatsCtx());
 function getAnalyticsWrappedCtx(): AnalyticsWrappedContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave(["settings", "adStats", "adErrorLogs"]),
     S: __srvCtx.S,
     admin,
     fail,
@@ -1610,7 +1632,7 @@ registerAnalyticsWrappedRoutes(app, getAnalyticsWrappedCtx());
 function getBoardGoalsCtx(): BoardGoalsContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave(["boardGoalsPool", "boardGoals", "budgetHistory", "clubNotifications", "teams"]),
     S: __srvCtx.S,
     team: __srvCtx.team,
     tn: __srvCtx.tn,
@@ -1647,7 +1669,7 @@ registerBoardGoalsRoutes(app, getBoardGoalsCtx());
 function getFanAwardsCtx(): FanAwardsContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave(["fanAwards"]),
     S: __srvCtx.S,
     team: __srvCtx.team,
     tn: __srvCtx.tn,
@@ -1670,7 +1692,7 @@ registerFanAwardsRoutes(app, getFanAwardsCtx());
 function getChannelsCtx(): ChannelsServerContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave(["settings", "nationalTeam", "nationalTeamU21", "fixtures"]),
     S: __srvCtx.S,
     admin,
     fail,
@@ -1731,7 +1753,7 @@ channelsCtrl.registerRoutes(app);
 function getMatchTvCtx(): MatchTvShowContext {
   return {
     getDb: () => db,
-    save: __srvCtx.save,
+    save: makeScopedSave(["matchTvShows"]),
     S: __srvCtx.S,
     admin,
     fail,

@@ -3783,7 +3783,7 @@ function enqueue(id: string, force = false, manual = true) {
     if (sysPr.away.length) parts.push(`${__srvCtx.sideDisplayName(f, "away")}: ${sysPr.away.join(", ")}`);
     f.err = `Невозможно запустить генерацию (нет данных/игроков в БД): ${parts.join(" · ")}`;
     if (!manual) f.noAuto = true;
-    __srvCtx.save();
+    __srvCtx.save("fixtures");
     return;
   }
   if (!force && __srvCtx.isTechDefeatEnabledForFixture(f)) {
@@ -3793,7 +3793,7 @@ function enqueue(id: string, force = false, manual = true) {
         const applied = __srvCtx.applyTechDefeat(f, pr);
         if (!applied && !manual) {
           f.noAuto = true;
-          __srvCtx.save();
+          __srvCtx.save("fixtures");
         }
         return;
       }
@@ -3811,7 +3811,7 @@ function enqueue(id: string, force = false, manual = true) {
     f.autoRetryAt = 0;
     f.noAuto = false;
   }
-  if (!__srvCtx.pgActive) __srvCtx.save();
+  if (!__srvCtx.pgActive) __srvCtx.save("fixtures");
   queue.push({ id, manual });
   pumpQ();
 }
@@ -3833,7 +3833,7 @@ async function runMatch(id: string, opts: { manual?: boolean } = {}) {
   if (__srvCtx.getSeasonBreakBlockReason(f)) {
     if (f.status === "queued") {
       f.status = "scheduled";
-      __srvCtx.save();
+      __srvCtx.save("fixtures");
     }
     return;
   }
@@ -4255,7 +4255,7 @@ function startLive(id: string) {
 ${__srvCtx.esc(__srvCtx.compName(f))}, ${__srvCtx.esc(__srvCtx.roundLabel(f))}${showPreLine}
 Трансляция началась${__srvCtx.db.settings.siteUrl ? `: ${__srvCtx.esc(__srvCtx.db.settings.siteUrl)}/#/match/${id}` : ""}`, { ruleKey: "liveMatchEvents", kind: "match_start" });
     if (__srvCtx.tgSendMatchInterviews(f, m, "preMatch")) {
-      __srvCtx.save();
+      __srvCtx.save("fixtures");
     }
   }
   const step = () => {
@@ -4629,10 +4629,10 @@ async function finish(id: string, opts: { recovery?: boolean } = {}) {
   }
   if (!isRecovery) {
     if (__srvCtx.pgActive) await __srvCtx.pgFlush(() => __srvCtx.db);
-    else __srvCtx.saveNow(false);
+    else __srvCtx.saveNow(false, ["fixtures", "players", "lineups", "cupState2026", "staffDiscipline", "settings"]);
   }
   if (!isRecovery && !skipClubDisc) __srvCtx.checkForeignInterestAfterMatch(__srvCtx.db, m, f).then((newOffers) => {
-    __srvCtx.save();
+    __srvCtx.save(["foreignOffers", "transfers"]);
     if (newOffers && newOffers.length > 0) {
       for (const o of newOffers) {
         const oKindLabel = o.type === "loan" ? "аренду" : "полноценный трансфер";
@@ -4665,7 +4665,7 @@ async function finish(id: string, opts: { recovery?: boolean } = {}) {
 Владение ${st.poss[0]}–${st.poss[1]}, удары ${st.teams.home.sh}–${st.teams.away.sh}, xG ${st.teams.home.xg}–${st.teams.away.xg}${attLine}${lightHighlights}${__srvCtx.db.settings.siteUrl ? `
 ${__srvCtx.esc(__srvCtx.db.settings.siteUrl)}/#/match/${id}` : ""}`, { ruleKey: "liveMatchEvents", kind: "match_final" });
     if (__srvCtx.tgSendMatchInterviews(f, m, "postMatch")) {
-      __srvCtx.save();
+      __srvCtx.save("fixtures");
     }
     pushLive(id, { type: "end" });
     delete timers[id];
@@ -5122,7 +5122,7 @@ function reclaimStaleMatches(now = Date.now()) {
       }
     }
   }
-  if (touched) __srvCtx.save();
+  if (touched) __srvCtx.save("fixtures");
   return reclaimed;
 }
 
@@ -5164,6 +5164,6 @@ function resumeLive() {
       touched = true;
     }
   }
-  if (touched) __srvCtx.save();
+  if (touched) __srvCtx.save("fixtures");
 }
 }

@@ -1709,7 +1709,7 @@ ${playerLines.join("\n")}`;
 
       __srvCtx.db.settings.roundAwardsAiCache[cacheKey] = cachePayload;
       __srvCtx.invalidateAgg();
-      __srvCtx.save();
+      __srvCtx.save("settings");
       const applied = applyCachedRoundAwards(round, comp, data, cachePayload);
       if (!applied) {
         throw new Error("Не удалось применить выбор нейросети по наградам тура.");
@@ -2142,7 +2142,7 @@ ${playerLines.join("\n")}`;
 
       __srvCtx.db.settings.monthAwardsAiCache[cacheKey] = cachePayload;
       __srvCtx.invalidateAgg();
-      __srvCtx.save();
+      __srvCtx.save("settings");
       const applied = applyCachedMonthAwards(month, comp, isSeason, data, cachePayload);
       if (!applied) {
         throw new Error(`Не удалось применить выбор нейросети по наградам ${periodLabel}.`);

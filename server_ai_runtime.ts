@@ -261,7 +261,7 @@ function persistAiUsageToSettings() {
   if (!aiUsageSaveTimer) {
     aiUsageSaveTimer = setTimeout(() => {
       aiUsageSaveTimer = null;
-      try { __srvCtx.save(); } catch {}
+      try { __srvCtx.save("settings"); } catch {}
     }, 3000);
   }
 }
@@ -663,7 +663,7 @@ var coolKey = (p: any, e: any, modelOverride?: string) => {
     const prevIds = Array.isArray(__srvCtx.db.settings.lastAuthFailedKeyIds) ? __srvCtx.db.settings.lastAuthFailedKeyIds : [];
     if (!prevIds.includes(kid)) {
       __srvCtx.db.settings.lastAuthFailedKeyIds = [...prevIds.slice(-19), kid];
-      try { __srvCtx.save(); } catch {}
+      try { __srvCtx.save("settings"); } catch {}
     }
   }
 };
@@ -925,7 +925,7 @@ async function createPlayers(names: any[], teamId?: string | null, hint?: string
     __srvCtx.db.players.push(p);
     out.push(p);
   });
-  __srvCtx.save();
+  __srvCtx.save("players");
   return out;
 }
 

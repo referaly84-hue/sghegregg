@@ -1296,7 +1296,7 @@ __srvCtx.app.post("/api/admin/ai-history/clear", __srvCtx.admin, async (req, res
   __srvCtx.db.aiHistory = [];
   __srvCtx.aiHistoryLoadedFromPg = true;
   await __srvCtx.pgClearAiHistory();
-  __srvCtx.save();
+  __srvCtx.save("aiHistory");
   res.json({ ok: 1, message: "История запросов к ИИ очищена" });
 });
 function buildAdminAiStatusPayload() {
@@ -1450,7 +1450,7 @@ __srvCtx.app.post("/api/admin/ai/settings", __srvCtx.admin, (req, res) => {
     __srvCtx.saveSecretsFile(secUpdates);
   }
   __srvCtx.resetAllAiFailoverState();
-  __srvCtx.save();
+  __srvCtx.save(["llmlog", "settings"]);
   if (__srvCtx.db.settings.auto) setTimeout(__srvCtx.runAutoStartTick, 50);
   res.json(buildAdminAiStatusPayload());
 });
@@ -1458,7 +1458,7 @@ __srvCtx.app.post("/api/admin/ai/reset-cooldowns", __srvCtx.admin, (req, res) =>
   const keyId = String(req.body?.keyId || "").trim();
   if (!keyId) {
     __srvCtx.resetAllAiFailoverState();
-    if (__srvCtx.clearStaleFixtureAiErrors()) __srvCtx.save();
+    if (__srvCtx.clearStaleFixtureAiErrors()) __srvCtx.save("fixtures");
   } else {
     const match = getGeminiKeysWithMeta().find((k) => k.keyId === keyId);
     if (match) {
@@ -1843,7 +1843,7 @@ __srvCtx.app.post("/api/admin/telegram/send-direct", __srvCtx.admin, async (req,
   __srvCtx.db.telegramAdminMessages ||= [];
   __srvCtx.db.telegramAdminMessages.unshift(historyEntry);
   if (__srvCtx.db.telegramAdminMessages.length > 100) __srvCtx.db.telegramAdminMessages.length = 100;
-  __srvCtx.save();
+  __srvCtx.save(["telegramUsers", "telegramAdminMessages"]);
 
   res.json({
     ok: 1,
@@ -1889,7 +1889,7 @@ __srvCtx.app.post("/api/admin/telegram/link-club", __srvCtx.admin, (req, res) =>
   } else {
     delete __srvCtx.db.telegramClubLinks[tgKey];
   }
-  __srvCtx.save();
+  __srvCtx.save(["telegramUsers", "telegramClubLinks"]);
   res.json({ ok: 1, recipients: buildTelegramRecipientsList() });
 });
 const BOT_START_WELCOME_TEXT =
@@ -2366,7 +2366,7 @@ async function processIncomingTelegramUpdates(
     __srvCtx.db.settings.tgBotUpdateOffset = nextOffset;
     dbChanged = true;
   }
-  if (dbChanged) __srvCtx.save();
+  if (dbChanged) __srvCtx.save("settings");
 
   return {
     updatesChecked: updates.length,
@@ -3177,7 +3177,7 @@ __srvCtx.app.post("/api/admin/telegram/commands", __srvCtx.admin, async (req, re
   if (typeof b.unknownCommandReply === "string") {
     __srvCtx.db.settings.tgBotUnknownCommandReply = b.unknownCommandReply.trim().slice(0, 1000);
   }
-  __srvCtx.save();
+  __srvCtx.save("settings");
 
   let syncedToTelegram = false;
   let syncError = "";
@@ -3221,7 +3221,7 @@ __srvCtx.app.post("/api/admin/telegram/commands/reset", __srvCtx.admin, async (r
 
   __srvCtx.db.settings ||= {};
   __srvCtx.db.settings.tgBotCommands = nextCommands;
-  __srvCtx.save();
+  __srvCtx.save("settings");
 
   let syncedToTelegram = false;
   let syncError = "";
@@ -3325,7 +3325,7 @@ __srvCtx.app.post("/api/admin/player/portrait", __srvCtx.admin, async (req, res)
   if (!hasLLM()) return __srvCtx.fail(res, "\u041D\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0435\u043D \u043A\u043B\u044E\u0447 \u043D\u0435\u0439\u0440\u043E\u0441\u0435\u0442\u0438 \u2014 \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0439 \u043F\u043E\u0440\u0442\u0440\u0435\u0442 \u043D\u0435 \u043C\u043E\u0436\u0435\u0442 \u0431\u044B\u0442\u044C \u0441\u043E\u0437\u0434\u0430\u043D");
   try {
     const r = await portraitBatch([p], true);
-    __srvCtx.save();
+    __srvCtx.save("settings");
     if (!r.updated) {
       return __srvCtx.fail(res, "\u0418\u0433\u0440\u043E\u043A \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D \u0432 \u0434\u043E\u0441\u0442\u043E\u0432\u0435\u0440\u043D\u044B\u0445 \u0434\u0430\u043D\u043D\u044B\u0445 \u2014 \u0437\u0430\u0433\u043B\u0443\u0448\u043A\u0430 \u043D\u0435 \u0441\u043E\u0437\u0434\u0430\u0432\u0430\u043B\u0430\u0441\u044C, \u0437\u0430\u043F\u043E\u043B\u043D\u0438\u0442\u0435 \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0443 \u0432\u0440\u0443\u0447\u043D\u0443\u044E", 404);
     }
@@ -3353,7 +3353,7 @@ __srvCtx.app.post("/api/admin/players/portraits-all", __srvCtx.admin, (req, res)
         __srvCtx.portraitJob.updated += r.updated;
         __srvCtx.portraitJob.notFound += r.notFound;
         streak = 0;
-        __srvCtx.save();
+        __srvCtx.save("players");
       } catch (e) {
         __srvCtx.portraitJob.failed += chunk.length;
         __srvCtx.portraitJob.error = e.message;
@@ -3368,7 +3368,7 @@ __srvCtx.app.post("/api/admin/players/portraits-all", __srvCtx.admin, (req, res)
     }
     __srvCtx.portraitJob.running = false;
     __srvCtx.portraitJob.finishedAt = Date.now();
-    __srvCtx.save();
+    __srvCtx.save("players");
   })().catch((e) => {
     __srvCtx.portraitJob.running = false;
     __srvCtx.portraitJob.error = e.message;
@@ -3439,7 +3439,7 @@ __srvCtx.app.post("/api/admin/ai-queue/toggle", __srvCtx.admin, (req, res) => {
     f.autoRetries = 0;
     f.autoRetryAt = 0;
   }
-  __srvCtx.save();
+  __srvCtx.save("fixtures");
   res.json({ ok: 1 });
 });
 __srvCtx.app.post("/api/admin/ai-queue/dequeue", __srvCtx.admin, (req, res) => {
@@ -3449,7 +3449,7 @@ __srvCtx.app.post("/api/admin/ai-queue/dequeue", __srvCtx.admin, (req, res) => {
   __srvCtx.queue.splice(i, 1);
   f.status = "scheduled";
   f.noAuto = true;
-  __srvCtx.save();
+  __srvCtx.save("fixtures");
   res.json({ ok: 1 });
 });
 __srvCtx.app.post("/api/admin/ask", __srvCtx.admin, async (req, res) => {
@@ -3529,10 +3529,10 @@ __srvCtx.app.post("/api/admin/staff/portrait", __srvCtx.admin, async (req, res) 
       m.verified = false;
       m.portraitStatus = "not_found";
       m.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-      __srvCtx.save();
+      __srvCtx.save("staff");
       return __srvCtx.fail(res, "\u0421\u043F\u0435\u0446\u0438\u0430\u043B\u0438\u0441\u0442 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D \u0432 \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u0434\u0430\u043D\u043D\u044B\u0445 \u2014 \u0437\u0430\u0433\u043B\u0443\u0448\u043A\u0430 \u043D\u0435 \u0441\u043E\u0437\u0434\u0430\u0432\u0430\u043B\u0430\u0441\u044C, \u0437\u0430\u043F\u043E\u043B\u043D\u0438\u0442\u0435 \u043F\u0440\u043E\u0444\u0438\u043B\u044C \u0432\u0440\u0443\u0447\u043D\u0443\u044E", 404);
     }
-    __srvCtx.save();
+    __srvCtx.save("staff");
     res.json({ ok: 1, member: m });
   } catch (e) {
     return __srvCtx.fail(res, "\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0438\u044F \u043F\u043E\u0440\u0442\u0440\u0435\u0442\u0430: " + (e?.message || e));
@@ -3560,7 +3560,7 @@ __srvCtx.app.post("/api/admin/staff/portraits-all", __srvCtx.admin, async (req, 
     } catch {
       failed++;
     }
-    __srvCtx.save();
+    __srvCtx.save("staff");
   }
   res.json({ ok: 1, updated, notFound, failed, left: Math.max(0, total - list.length) });
 });

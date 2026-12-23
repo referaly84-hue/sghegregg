@@ -343,7 +343,7 @@ __srvCtx.app.post("/api/admin/stadium", __srvCtx.admin, async (req, res) => {
           t.stadiumId = null;
         }
       }
-      __srvCtx.save();
+      __srvCtx.save(["stadiums", "teams"]);
       return res.json({ ok: 1, stadiums: buildEnrichedStadiumsList() });
     }
     const name = String(b.name || "").trim();
@@ -421,7 +421,7 @@ __srvCtx.app.post("/api/admin/stadium", __srvCtx.admin, async (req, res) => {
       }
     }
     ensureStadiumsSynced();
-    __srvCtx.save();
+    __srvCtx.save(["stadiums", "teams", "fixtures", "cityClimates"]);
     res.json({ ok: 1, stadium: findStadiumById(nextRec.id) || nextRec, stadiums: buildEnrichedStadiumsList() });
   } catch (err: any) {
     console.error("[POST /api/admin/stadium]", err);
@@ -594,7 +594,7 @@ __srvCtx.app.post("/api/admin/stadium/find-photo", __srvCtx.admin, async (req, r
         bestUrl = cached;
         existing.photo = cached;
         existing.updatedAt = new Date().toISOString();
-        __srvCtx.save();
+        __srvCtx.save("stadiums");
       }
     }
     return res.json({ ok: 1, candidates, bestUrl, stadium: existing || undefined });
@@ -632,7 +632,7 @@ __srvCtx.app.post("/api/admin/stadium/save-photo", __srvCtx.admin, async (req, r
     if (!updatedCount) {
       return __srvCtx.fail(res, "Не удалось сохранить выбранную фотографию (проверьте ссылку или формат)");
     }
-    __srvCtx.save();
+    __srvCtx.save("stadiums");
     return res.json({
       ok: 1,
       updatedCount,
@@ -736,7 +736,7 @@ __srvCtx.app.post("/api/admin/stadiums/auto-photos", __srvCtx.admin, async (req,
     });
     await Promise.all(workers);
 
-    if (updatedCount > 0) __srvCtx.save();
+    if (updatedCount > 0) __srvCtx.save("stadiums");
     res.json({
       ok: 1,
       totalChecked: pool.length,
@@ -753,7 +753,7 @@ __srvCtx.app.post("/api/admin/stadiums/auto-photos", __srvCtx.admin, async (req,
 function getStadiumActCtx(): StadiumActivitiesServerContext {
   return {
     getDb: () => __srvCtx.db,
-    save: __srvCtx.save,
+    save: (dirtyKeys?: string | string[] | Set<string>) => __srvCtx.save(dirtyKeys ?? ["staff", "stadiumMatchPlans", "clubFanRatings", "clubSeasonTickets", "communityActivities", "communityPromises", "communityPendingVisits", "budgetHistory", "clubNotifications", "teams", "stadiums"]),
     S: __srvCtx.S,
     team: __srvCtx.team,
     tn: __srvCtx.tn,

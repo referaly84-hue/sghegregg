@@ -7,6 +7,8 @@ import { describe, it } from "node:test";
 import express from "express";
 import { registerAuthDbModule } from "../server_auth_db.ts";
 import { registerWeatherScoutsModule } from "../server_weather_scouts.ts";
+import { registerWorldDbModule } from "../server_world_db.ts";
+import { registerPublicRoutesModule } from "../server_public_routes.ts";
 
 function makeSyncFakePg() {
   const txBlocks: Array<{ queries: string[]; committed: boolean; rolledBack: boolean }> = [];
@@ -312,5 +314,206 @@ describe("PostgreSQL pool config & incremental syncState", () => {
     await Promise.all([p1, p2]);
     assert.deepEqual(writtenStatuses, ["generating", "live"]);
     assert.equal(srv.lastSynced.get("fixtures").get("fx1").json.includes('"live"'), true);
+  });
+
+  it("durableHttpSaveMiddleware waits for PG commit before 200 OK and returns 503 on failure", async () => {
+    const { srv, db } = makeHarness();
+    const fake = makeSyncFakePg();
+    srv.pool = fake.pool;
+    srv.pgActive = true;
+    srv.pgRequired = true;
+    for (const [t, rows] of srv.rowsOf(db)) srv.lastSynced.set(t, rows);
+
+    const app = express();
+    app.use(express.json());
+    app.use(srv.durableHttpSaveMiddleware);
+    app.post("/api/test-save", (_req, res) => {
+      db.fixtures[0].status = "live";
+      srv.pgQueueState(() => db, false, "fixtures");
+      res.json({ ok: 1 });
+    });
+    app.post("/api/test-fail", (_req, res) => {
+      db.fixtures[0].status = "done";
+      srv.pgQueueState(() => db, false, "fixtures");
+      res.json({ ok: 1 });
+    });
+    app.post("/api/login", (_req, res) => {
+      srv.markDirty("fixtures");
+      res.json({ ok: 1 });
+    });
+    app.get("/api/read", (_req, res) => {
+      res.json({ ok: 1 });
+    });
+
+    const server = await new Promise<any>((resolve) => {
+      const s = app.listen(0, () => resolve(s));
+    });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      // Normal mutating request commits fixtures BEFORE returning 200 OK
+      const r1 = await fetch(`${base}/api/test-save`, { method: "POST" });
+      assert.equal(r1.status, 200);
+      assert.equal(fake.tables.fixtures.get("fx1")?.data.status, "live");
+
+      // Failed PG commit returns 503
+      fake.setFailOn(/INSERT INTO fixtures/i);
+      const r2 = await fetch(`${base}/api/test-fail`, { method: "POST" });
+      assert.equal(r2.status, 503);
+
+      // /api/login is skipped by durable middleware even if markDirty called
+      fake.resetLogs();
+      const r3 = await fetch(`${base}/api/login`, { method: "POST" });
+      assert.equal(r3.status, 200);
+      assert.equal(fake.txBlocks.length, 0);
+
+      // GET is skipped
+      const r4 = await fetch(`${base}/api/read`);
+      assert.equal(r4.status, 200);
+
+      // pgRequired && !pgActive returns 503 on dirty POST
+      srv.pgActive = false;
+      const r5 = await fetch(`${base}/api/test-save`, { method: "POST" });
+      assert.equal(r5.status, 503);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe("ensureMatches deduplication, batch chunking & LRU cache", () => {
+  it("deduplicates concurrent calls, chunks >20 IDs, and promotes cache hits", async () => {
+    const app = express();
+    const db: any = {
+      settings: { season: "2026" },
+      teams: [],
+      fixtures: Array.from({ length: 180 }, (_, i) => ({ id: `m${i}`, status: "done" })),
+    };
+    const batches: string[][] = [];
+    let releaseBatch!: () => void;
+    const gate = new Promise<void>((r) => { releaseBatch = r; });
+
+    const srv: any = {
+      app,
+      db,
+      __dirname: "/tmp/vrpl-m-test",
+      crypto,
+      crypto2: crypto,
+      crypto3: crypto,
+      fs2: fs,
+      fs3: fs,
+      path2: path,
+      path3: path,
+      MDIR: "/tmp/vrpl-m-test",
+      DB_FILE: "/tmp/vrpl-m-test/db.json",
+      CODES_FILE: "/tmp/vrpl-m-test/codes.json",
+      DATA_DIR: "/tmp/vrpl-m-test",
+      pgActive: true,
+      pgLoadMatchesByIds: async (ids: string[]) => {
+        batches.push([...ids]);
+        await gate;
+        const map = new Map<string, any>();
+        for (const id of ids) map.set(id, { id, events: [] });
+        return map;
+      },
+      pgFetchMatch: async (id: string) => ({ id, events: [] }),
+    };
+    registerWorldDbModule(srv);
+
+    // Fire two overlapping concurrent ensureMatches requests totaling 45 unique IDs
+    const idsA = Array.from({ length: 30 }, (_, i) => `m${i}`);
+    const idsB = Array.from({ length: 30 }, (_, i) => `m${i + 15}`); // m15..m29 overlap
+    const pA = srv.ensureMatches(idsA);
+    const pB = srv.ensureMatches(idsB);
+
+    releaseBatch();
+    await Promise.all([pA, pB]);
+
+    // Must chunk into <=20 per call and fetch every unique ID exactly once
+    const fetchedAll = batches.flat();
+    assert.ok(batches.every((b) => b.length <= 20), `Expected batch <=20, got ${batches.map((b) => b.length)}`);
+    assert.equal(fetchedAll.length, 45, "Overlapping IDs must be deduplicated via inflight map");
+    assert.equal(new Set(fetchedAll).size, 45);
+
+    // LRU promotion: touch m0 so m1 becomes oldest, then fill past 160 to evict m1 (not m0)
+    assert.ok(srv.getMatch("m0"));
+    for (let i = 45; i < 170; i++) {
+      srv.setMatchCache(`m${i}`, { id: `m${i}`, events: [] });
+    }
+    assert.ok(srv.mcache.has("m0"), "Recently accessed m0 must survive LRU eviction");
+    assert.equal(srv.mcache.has("m1"), false, "Unaccessed oldest m1 must be evicted first");
+  });
+});
+
+describe("GET /api/state optimizations", () => {
+  it("skips getMatchOfTheTourMap when no live fixtures exist and counts unread notifications in one pass", async () => {
+    const app = express();
+    let motCalls = 0;
+    const db: any = {
+      _savedAt: 12345,
+      settings: { season: "2026", timeMode: "game", auto: true },
+      teams: [{ id: "t1", name: "Spartak" }],
+      comps: [{ id: "rpl", name: "RPL" }],
+      tournaments: [],
+      fixtures: [{ id: "fx1", comp: "rpl", status: "scheduled" }],
+      clubNotifications: [
+        { id: "n1", teamId: "t1", read: false, text: "A" },
+        { id: "n2", teamId: "t1", read: true, text: "B" },
+        { id: "n3", teamId: "t2", read: false, text: "Other" },
+      ],
+      liveDraw: { active: false },
+    };
+    const srv: any = {
+      app,
+      db,
+      APP_VERSION: "1.0.0",
+      S: () => "2026",
+      getCurrentGameDate: () => "2026-07-15",
+      getSeasonBreakState: () => ({ active: false }),
+      getTransferWindowState: () => ({ isOpen: true }),
+      getClubMatchLocksForState: () => [],
+      getMatchOfTheTourMap: () => {
+        motCalls++;
+        return new Map();
+      },
+      canViewFixture: () => true,
+      pubFx: (f: any) => f,
+      tn: (id: string) => id,
+      getAvailableSeasons: () => ["2026"],
+      getRplLegionLimit: () => 8,
+      pubTeamSummary: (t: any) => t,
+      hasLLM: () => true,
+      getSeasonRegulations: () => ({}),
+      fail: (res: any, msg: string, code = 400) => res.status(code).json({ ok: 0, error: msg }),
+      admin: (_req: any, _res: any, next: any) => next(),
+    };
+    app.use((req: any, _res, next) => {
+      req.me = { role: "club", teamId: "t1", teamName: "Spartak" };
+      next();
+    });
+    registerPublicRoutesModule(app, srv);
+
+    const server = await new Promise<any>((resolve) => {
+      const s = app.listen(0, () => resolve(s));
+    });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const res = await fetch(`${base}/api/state?lite=1`);
+      assert.equal(res.status, 200);
+      const body: any = await res.json();
+      assert.equal(motCalls, 0, "Idle /api/state?lite=1 must not compute match-of-the-tour map");
+      assert.equal(body.clubNotifications.length, 2);
+      assert.equal(body.unreadNotificationsCount, 1);
+      assert.deepEqual(body.live, []);
+
+      // With a live fixture, motMap IS computed once and memoized for repeated polls
+      db.fixtures[0].status = "live";
+      const rLive1 = await fetch(`${base}/api/state?lite=1`);
+      const rLive2 = await fetch(`${base}/api/state?lite=1`);
+      assert.equal(rLive1.status, 200);
+      assert.equal(rLive2.status, 200);
+      assert.equal(motCalls, 1, "Repeated polls within 1s must reuse memoized live payload");
+    } finally {
+      server.close();
+    }
   });
 });

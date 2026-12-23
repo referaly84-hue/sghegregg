@@ -267,7 +267,7 @@ __srvCtx.app.post("/api/admin/friendly/resolve", __srvCtx.admin, (req, res) => {
     r.adminApproval = "approved";
     if (comment) r.adminComment = __srvCtx.cleanTxt(comment, 200);
     const out = __srvCtx.tryFinalizeFriendly(r);
-    __srvCtx.save();
+    __srvCtx.save("friendlyRequests");
     return res.json({
       ok: 1,
       executed: out.executed,
@@ -281,7 +281,7 @@ __srvCtx.app.post("/api/admin/friendly/resolve", __srvCtx.admin, (req, res) => {
     __srvCtx.refundNtFriendlyIfNeeded(r);
     r.rejectReason = __srvCtx.cleanTxt(comment, 200) || "\u041E\u0442\u043A\u043B\u043E\u043D\u0435\u043D\u043E \u0430\u0434\u043C\u0438\u043D\u0438\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u043E\u043C";
     r.resolvedAt = (/* @__PURE__ */ new Date()).toISOString();
-    __srvCtx.save();
+    __srvCtx.save("friendlyRequests");
     return res.json({ ok: 1, rejected: true, message: r.nationalType ? `Заявка отклонена, клубу возвращено ${__srvCtx.NT_FRIENDLY_REFUND_ADS} просмотров` : "\u0417\u0430\u044F\u0432\u043A\u0430 \u043E\u0442\u043A\u043B\u043E\u043D\u0435\u043D\u0430" });
   }
   return __srvCtx.fail(res, "\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u043E\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435");
@@ -580,7 +580,7 @@ __srvCtx.app.post("/api/admin/tournament", __srvCtx.admin, (req, res) => {
   }
   __srvCtx.processExpiredTournamentInvites(__srvCtx.getCampsCtx());
   const tgInvitedCount = notifyTournamentInviteTg(trn, pendingNotifyTeamIds);
-  __srvCtx.save();
+  __srvCtx.save("tournaments");
   res.json({ ok: 1, tournament: trn, matchesCreated, tgInvitedCount });
 });
 __srvCtx.app.delete("/api/admin/tournament/:id", __srvCtx.admin, (req, res) => {
@@ -588,7 +588,7 @@ __srvCtx.app.delete("/api/admin/tournament/:id", __srvCtx.admin, (req, res) => {
   if (!trn) return __srvCtx.fail(res, "\u0422\u0443\u0440\u043D\u0438\u0440 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D");
   __srvCtx.db.tournaments = __srvCtx.db.tournaments.filter((x) => x.id !== req.params.id);
   __srvCtx.db.fixtures = __srvCtx.db.fixtures.filter((f) => f.comp !== trn.compId);
-  __srvCtx.save();
+  __srvCtx.save(["tournaments", "fixtures"]);
   res.json({ ok: 1 });
 });
 function normalizeNationalTeamType(raw?: any): "main" | "u21" {
@@ -855,7 +855,7 @@ __srvCtx.app.post("/api/admin/national/generate", __srvCtx.admin, async (req, re
   if (teamType === "main") {
     __srvCtx.removeSeniorCalledFromU21();
   }
-  __srvCtx.save();
+  __srvCtx.save(["nationalTeam", "nationalTeamU21"]);
   res.json({ ok: 1, team: teamType, current: __srvCtx.enrichNationalBreak(nt.current, teamType) });
 });
 __srvCtx.app.post("/api/admin/national/squad", __srvCtx.admin, (req, res) => {
@@ -901,7 +901,7 @@ __srvCtx.app.post("/api/admin/national/squad", __srvCtx.admin, (req, res) => {
   } else if (action === "stage" && (stage === "extended" || stage === "final")) {
     nt.current.stage = stage;
   }
-  __srvCtx.save();
+  __srvCtx.save(["nationalTeam", "nationalTeamU21"]);
   res.json({ ok: 1, team: teamType, current: __srvCtx.enrichNationalBreak(nt.current, teamType) });
 });
 __srvCtx.app.post("/api/admin/national/match", __srvCtx.admin, (req, res) => {
@@ -940,7 +940,7 @@ __srvCtx.app.post("/api/admin/national/match", __srvCtx.admin, (req, res) => {
     home: home !== false
   });
   syncNationalTeamFixtures();
-  __srvCtx.save();
+  __srvCtx.save("internationalBreaks");
   setTimeout(__srvCtx.runAutoStartTick, 50);
   res.json({ ok: 1, team: teamType, current: __srvCtx.enrichNationalBreak(nt.current, teamType) });
 });
@@ -951,7 +951,7 @@ __srvCtx.app.post("/api/admin/national/match/delete", __srvCtx.admin, (req, res)
   if (matchId) {
     nt.current.matches = (nt.current.matches || []).filter((m) => m.id !== matchId);
     syncNationalTeamFixtures();
-    __srvCtx.save();
+    __srvCtx.save("internationalBreaks");
   }
   res.json({ ok: 1, team: teamType, current: __srvCtx.enrichNationalBreak(nt.current, teamType) });
 });
@@ -972,7 +972,7 @@ __srvCtx.app.post("/api/admin/national/archive", __srvCtx.admin, (req, res) => {
     matches: []
   };
   syncNationalTeamFixtures();
-  __srvCtx.save();
+  __srvCtx.save(["nationalTeam", "nationalTeamU21", "fixtures"]);
   res.json({ ok: 1, team: teamType });
 });
 __srvCtx.app.post("/api/admin/national/publish-telegram", __srvCtx.admin, async (req, res) => {
@@ -997,7 +997,7 @@ __srvCtx.app.post("/api/admin/national/publish-telegram", __srvCtx.admin, async 
       return __srvCtx.fail(res, pub.error || "Ошибка публикации в Telegram");
     }
     nt.current.lastPublishedTelegram = { at: Date.now(), mode, target };
-    __srvCtx.save();
+    __srvCtx.save(["nationalTeam", "nationalTeamU21"]);
     const sentChannels = pub.results.filter((r) => r.ok && r.channelId !== "personal_bot").map((r) => r.channelName);
     const modeLabel = mode === "both" ? "Расширенный и итоговый составы" : mode === "final" ? "Итоговый состав (кого вызвали)" : "Расширенный состав";
     const partsDesc: string[] = [];
@@ -1027,7 +1027,7 @@ __srvCtx.app.post("/api/admin/friendlies/generate", __srvCtx.admin, (req, res) =
   syncNationalTeamFixtures();
   __srvCtx.ensureApprovedFriendlyFixtures();
   __srvCtx.invalidateAgg();
-  __srvCtx.save();
+  __srvCtx.save(["settings", "internationalBreaks"]);
   setTimeout(__srvCtx.runAutoStartTick, 50);
   const natCount = (__srvCtx.db.nationalTeam?.current?.matches || []).length;
   const natU21Count = (__srvCtx.db.nationalTeamU21?.current?.matches || []).length;
@@ -1037,7 +1037,7 @@ __srvCtx.app.post("/api/admin/friendlies/generate", __srvCtx.admin, (req, res) =
 __srvCtx.app.post("/api/admin/friendlies/clear", __srvCtx.admin, (req, res) => {
   const deletedCount = __srvCtx.purgeAllClubFriendlies();
   __srvCtx.db.settings.clubFriendliesPurgedV1 = true;
-  __srvCtx.saveNow();
+  __srvCtx.saveNow(false, ["settings", "internationalBreaks", "nationalTeam", "nationalTeamU21", "fixtures"]);
   res.json({ ok: 1, deletedCount });
 });
 __srvCtx.app.post("/api/admin/check-squad", __srvCtx.admin, async (req, res) => {

@@ -347,7 +347,7 @@ async function maybeSendRoundAwardsToTg(finishedFixture: any) {
     }
     __srvCtx.tg(lines.join("\n"));
     __srvCtx.db.settings.tgRoundAwardsSent[sentKey] = new Date().toISOString();
-    __srvCtx.save();
+    __srvCtx.save(["teams", "settings"]);
   } catch (err: any) {
     console.warn("[Telegram Round Awards]:", err?.message || err);
   }
@@ -372,7 +372,7 @@ async function runBatch(list, force = false) {
   }
   list.forEach((f) => __srvCtx.enqueue(f.id, force));
   advanceCup();
-  __srvCtx.save();
+  __srvCtx.save("settings");
   return { full: list.length, bg: 0 };
 }
 
@@ -662,7 +662,7 @@ function genSeason(start, name, opts) {
   ensureDualTimes(season, true);
   __srvCtx.syncInternationalBreaksFromSeasonConfig(season);
   __srvCtx.invalidateAgg();
-  __srvCtx.save();
+  __srvCtx.save(["fixtures", "teams", "cupState2026", "players", "staffDiscipline"]);
 }
 
 function advanceCup() {
@@ -676,7 +676,7 @@ function advanceCup() {
     cupFixtures.forEach((f) => __srvCtx.assignReferee(f));
     __srvCtx.db.cupState2026 = cupState;
     __srvCtx.db.fixtures = __srvCtx.db.fixtures.filter((f) => f.comp !== "cup").concat(cupFixtures);
-    __srvCtx.save();
+    __srvCtx.save(["cupState2026", "fixtures", "players", "staffDiscipline", "teams"]);
   }
   __srvCtx.recalculateCupGroups(__srvCtx.db.cupState2026, __srvCtx.seasonFx());
   for (let r = 1; r <= 5; r++) {
@@ -693,7 +693,7 @@ function advanceCup() {
         newFixtures.forEach((f) => __srvCtx.assignReferee(f));
         __srvCtx.db.fixtures.push(...newFixtures);
         ensureDualTimes(__srvCtx.S(), false);
-        __srvCtx.save();
+        __srvCtx.save(["staffDiscipline", "cupState2026", "teams", "fixtures"]);
       }
     }
   }
@@ -832,7 +832,7 @@ function advanceCup() {
         __srvCtx.db.fixtures.push(fx2);
       });
       ensureDualTimes(__srvCtx.S(), false);
-      __srvCtx.save();
+      __srvCtx.save("fixtures");
     }
     const hasRegionsQualFx = __srvCtx.seasonFx().some((f) => f.comp === "cup" && f.cupPath === "regions_qual");
     const r6FxDone = __srvCtx.seasonFx().filter((f) => f.comp === "cup" && f.qualRound === 6 && f.status === "done");
@@ -868,7 +868,7 @@ function advanceCup() {
         __srvCtx.db.fixtures.push(fx2);
       });
       ensureDualTimes(__srvCtx.S(), false);
-      __srvCtx.save();
+      __srvCtx.save(["teams", "fixtures"]);
     }
   }
 
@@ -943,7 +943,7 @@ function advanceCup() {
       __srvCtx.db.fixtures.push(f1, f2);
     });
     ensureDualTimes(__srvCtx.S(), false);
-    __srvCtx.save();
+    __srvCtx.save("fixtures");
   }
 
   const existingRegQF = __srvCtx.seasonFx().filter((f) => f.comp === "cup" && f.cupStage === "regions_qf");
@@ -974,7 +974,7 @@ function advanceCup() {
         __srvCtx.db.fixtures.push(fx);
       });
       ensureDualTimes(__srvCtx.S(), false);
-      __srvCtx.save();
+      __srvCtx.save("fixtures");
     }
   }
 
@@ -1021,7 +1021,7 @@ function advanceCup() {
       __srvCtx.assignReferee(f2);
       __srvCtx.db.fixtures.push(f1, f2);
       ensureDualTimes(__srvCtx.S(), false);
-      __srvCtx.save();
+      __srvCtx.save("fixtures");
     }
   }
 
@@ -1085,7 +1085,7 @@ function advanceCup() {
     __srvCtx.assignReferee(f2);
     __srvCtx.db.fixtures.push(f1, f2);
     ensureDualTimes(__srvCtx.S(), false);
-    __srvCtx.save();
+    __srvCtx.save("fixtures");
   }
 
   const regQF = __srvCtx.seasonFx().filter((f) => f.comp === "cup" && f.cupStage === "regions_qf");
@@ -1119,7 +1119,7 @@ function advanceCup() {
         __srvCtx.db.fixtures.push(fx);
       });
       ensureDualTimes(__srvCtx.S(), false);
-      __srvCtx.save();
+      __srvCtx.save("fixtures");
     }
   }
 
@@ -1148,7 +1148,7 @@ function advanceCup() {
       __srvCtx.assignReferee(fReg);
       __srvCtx.db.fixtures.push(fReg);
       ensureDualTimes(__srvCtx.S(), false);
-      __srvCtx.save();
+      __srvCtx.save("fixtures");
     }
   }
 
@@ -1192,7 +1192,7 @@ function advanceCup() {
         __srvCtx.db.cupState2026.playoff = __srvCtx.db.cupState2026.playoff || {};
         __srvCtx.db.cupState2026.playoff.superFinal = superfinal;
       }
-      __srvCtx.save();
+      __srvCtx.save(["cupState2026", "fixtures"]);
     }
   }
   __srvCtx.db.fixtures.forEach((f) => {
@@ -1210,7 +1210,7 @@ function advanceCup() {
       f.neutralField = true;
     }
   });
-  __srvCtx.save();
+  __srvCtx.save(["fixtures", "cupState2026"]);
 }
 
 function realAt(f) {

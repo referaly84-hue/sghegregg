@@ -15,13 +15,48 @@ import { normalizeCoachReputation } from "./scripts/cleanup_staff_officials_core
 export function registerPublicRoutesModule(app: Express, __srvCtx: any) {
 
 
+let _stateLiveMemo: { key: string; at: number; items: any[] } | null = null;
+let _stateFullMemo: { key: string; at: number; data: Record<string, any> } | null = null;
+
 __srvCtx.app.get("/api/state", (req, res) => {
+  const now = Date.now();
   const isLite = req.query.lite === "1";
+  const isAdmin = req.me?.role === "admin";
   const notifs = Array.isArray(__srvCtx.db.clubNotifications) ? __srvCtx.db.clubNotifications : [];
-  const clubNotifs = (req.me?.role === "club" && req.me.teamId)
-    ? notifs.filter((n) => n.teamId === req.me.teamId)
-    : [];
-  const motMap = __srvCtx.getMatchOfTheTourMap();
+  const clubNotifsTop: any[] = [];
+  let unreadNotificationsCount = 0;
+  if (req.me?.role === "club" && req.me.teamId) {
+    const tid = req.me.teamId;
+    for (let i = 0; i < notifs.length; i++) {
+      const n = notifs[i];
+      if (!n || n.teamId !== tid) continue;
+      if (clubNotifsTop.length < 15) clubNotifsTop.push(n);
+      if (!n.read) unreadNotificationsCount++;
+    }
+  }
+  const allFixtures = Array.isArray(__srvCtx.db.fixtures) ? __srvCtx.db.fixtures : [];
+  let liveRaw: any[] | null = null;
+  let liveSig = "";
+  for (let i = 0; i < allFixtures.length; i++) {
+    const f = allFixtures[i];
+    if (f && f.status === "live" && __srvCtx.canViewFixture(req.me, f)) {
+      if (!liveRaw) liveRaw = [];
+      liveRaw.push(f);
+      liveSig += `${f.id}:${f.hg ?? ""}-${f.ag ?? ""};`;
+    }
+  }
+  let liveItems: any[] = [];
+  if (liveRaw && liveRaw.length > 0) {
+    const viewerScope = isAdmin ? "a" : (req.me?.role === "club" && req.me.teamId ? `c:${req.me.teamId}` : "p");
+    const liveKey = `${viewerScope}:${liveSig}`;
+    if (_stateLiveMemo && _stateLiveMemo.key === liveKey && now - _stateLiveMemo.at < 1000) {
+      liveItems = _stateLiveMemo.items;
+    } else {
+      const motMap = __srvCtx.getMatchOfTheTourMap();
+      liveItems = liveRaw.map((f) => __srvCtx.pubFx(f, true, motMap));
+      _stateLiveMemo = { key: liveKey, at: now, items: liveItems };
+    }
+  }
   const payload: any = {
     version: __srvCtx.APP_VERSION,
     season: __srvCtx.S(),
@@ -35,10 +70,10 @@ __srvCtx.app.get("/api/state", (req, res) => {
       teamId: req.me.teamId || null,
       teamName: req.me.teamName || (req.me.teamId ? __srvCtx.tn(req.me.teamId) : null)
     } : null,
-    clubNotifications: clubNotifs.slice(0, 15),
-    unreadNotificationsCount: clubNotifs.filter((n) => !n.read).length,
+    clubNotifications: clubNotifsTop,
+    unreadNotificationsCount,
     clubMatchLocks: __srvCtx.getClubMatchLocksForState(req),
-    live: __srvCtx.db.fixtures.filter((f) => f.status === "live" && __srvCtx.canViewFixture(req.me, f)).map((f) => __srvCtx.pubFx(f, true, motMap)),
+    live: liveItems,
     liveDraw: {
       active: !!__srvCtx.db.liveDraw?.active,
       tournament: __srvCtx.db.liveDraw?.tournament || "cup_rpl",
@@ -50,6 +85,12 @@ __srvCtx.app.get("/api/state", (req, res) => {
     matchTvLive: __srvCtx.matchTvCtrl ? __srvCtx.matchTvCtrl.getLiveStateSummary() : { active: false, hasEpisode: false },
   };
   if (isLite) {
+    return res.json(payload);
+  }
+  const season = __srvCtx.S();
+  const fullKey = `${season}:${__srvCtx.db._savedAt || 0}:${(__srvCtx.db.teams || []).length}:${(__srvCtx.db.tournaments || []).length}:${(__srvCtx.db.comps || []).length}`;
+  if (_stateFullMemo && _stateFullMemo.key === fullKey && now - _stateFullMemo.at < 3000) {
+    Object.assign(payload, _stateFullMemo.data);
     return res.json(payload);
   }
   ensureCampsDb(__srvCtx.db);
@@ -65,15 +106,19 @@ __srvCtx.app.get("/api/state", (req, res) => {
       level: `${trn.pauseType === "winter" ? "Зимний турнир" : "Летний турнир"} · ${[trn.city, trn.country].filter(Boolean).join(", ")}`,
       logo: "/logos/leagues/cup.svg",
     }));
-  payload.seasons = __srvCtx.getAvailableSeasons();
-  payload.realStartDate = __srvCtx.db.settings.realStartDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  payload.campsTabEnabled = !!__srvCtx.db.settings?.campsTabEnabled;
-  payload.wrappedConfig = getWrappedConfig(__srvCtx.db);
-  payload.legionLimit = __srvCtx.getRplLegionLimit(__srvCtx.S());
-  payload.comps = [...baseComps, ...trnComps];
-  payload.teams = __srvCtx.db.teams.map(__srvCtx.pubTeamSummary);
-  payload.hasLLM = __srvCtx.hasLLM();
-  payload.regulations = __srvCtx.getSeasonRegulations(__srvCtx.S());
+  const fullData = {
+    seasons: __srvCtx.getAvailableSeasons(),
+    realStartDate: __srvCtx.db.settings.realStartDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+    campsTabEnabled: !!__srvCtx.db.settings?.campsTabEnabled,
+    wrappedConfig: getWrappedConfig(__srvCtx.db),
+    legionLimit: __srvCtx.getRplLegionLimit(season),
+    comps: [...baseComps, ...trnComps],
+    teams: __srvCtx.db.teams.map(__srvCtx.pubTeamSummary),
+    hasLLM: __srvCtx.hasLLM(),
+    regulations: __srvCtx.getSeasonRegulations(season),
+  };
+  _stateFullMemo = { key: fullKey, at: now, data: fullData };
+  Object.assign(payload, fullData);
   res.json(payload);
 });
 
@@ -600,7 +645,7 @@ __srvCtx.app.post("/api/match/:id/interview", async (req, res) => {
   if (!isMgramIv) {
     recordInterviewAdCooldown(__srvCtx.db, actor.actorKey);
   }
-  __srvCtx.save();
+  __srvCtx.save("adCooldowns");
 
   // 2. И только после просмотра рекламы — проверка корректности вопроса
   const qCheck = __srvCtx.validateInterviewQuestion(req.body?.question);
@@ -675,7 +720,7 @@ ${prevHistoryLines ? `\nУЖЕ ЗАДАННЫЕ ВОПРОСЫ И ТВОИ ОТ�
   const items = Array.isArray(usageRec.items) ? [...usageRec.items] : [];
   items.unshift({ question, answer, player: motm.name, at: (/* @__PURE__ */ new Date()).toISOString() });
   __srvCtx.db.interviewUsage[f.id][actor.actorKey] = { count: nextCount, items: items.slice(0, INTERVIEW_Q_LIMIT) };
-  __srvCtx.save();
+  __srvCtx.save("interviewUsage");
   const ivCdAfter = getInterviewCooldownSummary(__srvCtx.db, actor.actorKey);
   return res.json({
     question,
@@ -694,7 +739,7 @@ __srvCtx.app.get("/api/cup/structure", (req, res) => {
   if (!__srvCtx.db.cupState2026) __srvCtx.advanceCup();
   if (__srvCtx.db.cupState2026 && !__srvCtx.db.cupState2026.finalVenue) {
     __srvCtx.db.cupState2026.finalVenue = __srvCtx.CUP_FINAL_VENUE;
-    __srvCtx.save();
+    __srvCtx.save("cupState2026");
   }
   const sFx = __srvCtx.seasonFx();
   __srvCtx.recalculateCupGroups(__srvCtx.db.cupState2026, sFx);
@@ -778,7 +823,7 @@ __srvCtx.app.post("/api/coach/:teamId", __srvCtx.admin, (req, res) => {
     temperament: b.temperament || cur.temperament,
     quote: b.quote || cur.quote
   };
-  __srvCtx.save();
+  __srvCtx.save("coaches");
   res.json({ ok: 1, coach: __srvCtx.db.coaches[t.id] });
 });
 

@@ -1647,7 +1647,7 @@ __srvCtx.app.post("/api/admin/referees/evaluate-ai", __srvCtx.admin, async (req,
     }));
   }
   reconcileRefereeStats();
-  __srvCtx.save();
+  __srvCtx.save("fixtures");
   if (evaluated === 0 && failed > 0) {
     return __srvCtx.fail(res, "Не удалось получить оценки от ИИ: " + lastErr);
   }
@@ -1669,7 +1669,7 @@ __srvCtx.app.post("/api/admin/referee/evaluate-match-ai", __srvCtx.admin, async 
   try {
     const out = await evaluateMatchRefereesWithAI(f, __srvCtx.getMatch(f.id), { force: true, saveMatch: true });
     reconcileRefereeStats();
-    __srvCtx.save();
+    __srvCtx.save(["fixtures", "referees", "assistants"]);
     return res.json({ ok: 1, ...out });
   } catch (e: any) {
     return __srvCtx.fail(res, "Ошибка ИИ при оценке матча: " + (e?.message || e));
@@ -1706,7 +1706,7 @@ __srvCtx.app.post("/api/admin/referees/portfolios-all", __srvCtx.admin, async (r
         updatedCount++;
       }
     }
-    __srvCtx.save();
+    __srvCtx.save(["referees", "assistants", "settings"]);
     return res.json({ ok: 1, count: updatedCount });
   } catch (e) {
     console.error("portfolios-all:", e.message);
@@ -2072,7 +2072,7 @@ __srvCtx.app.post("/api/admin/referee", __srvCtx.admin, (req, res) => {
     delete r.styleDesc;
     delete r.topMatchNote;
     delete r.weakMatchNote;
-    __srvCtx.save();
+    __srvCtx.save("referees");
     return res.json({ ok: 1, referee: r });
   } else {
     const rawInitR = rating !== undefined && rating !== "" && Number.isFinite(Number(rating)) ? Number(rating) : 0;
@@ -2106,7 +2106,7 @@ __srvCtx.app.post("/api/admin/referee", __srvCtx.admin, (req, res) => {
     if (initR > 0) newRef.manualRating = true;
     if (initVr > 0) newRef.manualVarRating = true;
     __srvCtx.db.referees.push(newRef);
-    __srvCtx.save();
+    __srvCtx.save("referees");
     return res.json({ ok: 1, referee: newRef });
   }
 });
@@ -2123,7 +2123,7 @@ __srvCtx.app.post("/api/admin/assistant", __srvCtx.admin, (req, res) => {
     if (a.rating > 0) a.manualRating = true;
     else delete a.manualRating;
   }
-  __srvCtx.save();
+  __srvCtx.save(["referees", "assistants"]);
   res.json({ ok: 1, assistant: a });
 });
 __srvCtx.app.post("/api/admin/fixture/referee", __srvCtx.admin, async (req, res) => {
@@ -2266,7 +2266,7 @@ __srvCtx.app.post("/api/admin/fixture/referee", __srvCtx.admin, async (req, res)
   }
 
   if (f.status === "done") reconcileRefereeStats();
-  __srvCtx.save();
+  __srvCtx.save("referees");
   res.json({
     ok: 1,
     fixture: __srvCtx.pubFx(f),
@@ -2302,7 +2302,7 @@ __srvCtx.app.post("/api/admin/fixture/commentator", __srvCtx.admin, (req, res) =
       else f.coCommentatorId = "none";
     }
   }
-  __srvCtx.saveNow();
+  __srvCtx.saveNow(false, "fixtures");
   res.json({ ok: 1, fixture: __srvCtx.pubFx(f) });
 });
 __srvCtx.app.post("/api/admin/referee/portfolio", __srvCtx.admin, async (req, res) => {
@@ -2318,7 +2318,7 @@ __srvCtx.app.post("/api/admin/referee/portfolio", __srvCtx.admin, async (req, re
 3. \u0421\u0438\u043B\u044C\u043D\u044B\u0435 \u0441\u0442\u043E\u0440\u043E\u043D\u044B \u0438 \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0435 \u0441\u043B\u0430\u0431\u043E\u0441\u0442\u0438/\u043E\u0448\u0438\u0431\u043A\u0438/\u043E\u0442\u0441\u0442\u0440\u0430\u043D\u0435\u043D\u0438\u044F.`;
       const bio = await __srvCtx.llm(sys, prompt, { json: false, task: "referee_portfolio", temp: 0.4, max: 700, grounded: true });
       r.bio = capOfficialBio(bio, r, "referee", 900);
-      __srvCtx.save();
+      __srvCtx.save("referees");
       return res.json({ ok: 1, bio: r.bio });
     } catch (e) {
       console.error("referee/portfolio:", e.message);
@@ -2343,7 +2343,7 @@ __srvCtx.app.post("/api/admin/referees/assign-round", __srvCtx.admin, (req, res)
   for (const grp of Object.values(tourGroups)) {
     assignTourReferees(grp, true);
   }
-  __srvCtx.save();
+  __srvCtx.save(["fixtures", "referees", "assistants"]);
   res.json({ ok: 1, count: matches.length });
 });
 __srvCtx.app.post("/api/admin/referees/reassign-upcoming", __srvCtx.admin, (req, res) => {
@@ -2371,7 +2371,7 @@ __srvCtx.app.post("/api/admin/referees/reassign-upcoming", __srvCtx.admin, (req,
       if (f.refereeId) uniqueHeads.add(f.refereeId);
     }
   }
-  __srvCtx.save();
+  __srvCtx.save("fixtures");
   res.json({ ok: 1, count, uniqueHeadRefs: uniqueHeads.size });
 });
 }

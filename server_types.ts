@@ -439,6 +439,9 @@ export interface ServerContext {
   pgMarkFixtureSynced: (fid: string, fObj?: any) => any;
   pgQueueState: (get?: () => any, immediate?: boolean, dirtyKeys?: string | string[] | Set<string>) => any;
   markDirty?: (keys?: string | string[] | Set<string>) => void;
+  httpSaveCtx?: AsyncLocalStorage<any>;
+  pgFlushTargets?: (getDbFn?: () => any, targets?: { tables: Set<string>; kvKeys: Set<string>; full: boolean }) => Promise<void>;
+  durableHttpSaveMiddleware?: RequestHandler;
   connConfig?: () => any;
   pgSaveAiHistoryItem: (item: any) => any;
   pgLoadAiHistory: () => Promise<any[]>;

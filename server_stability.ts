@@ -76,7 +76,7 @@ export interface StabilityContext {
   app: Express;
   getDb: () => any;
   setDb: (nextDb: any) => void;
-  save: () => void;
+  save: (dirtyKeys?: string | string[] | Set<string>) => void;
   saveNow: (immediatePg?: boolean, dirtyKeys?: string | string[] | Set<string>) => void;
   S: () => string;
   admin: (req: any, res: any, next: any) => any;
@@ -303,16 +303,20 @@ export function createStabilityController(ctx: StabilityContext) {
   }
 
   let diskIncidentsTimer: ReturnType<typeof setTimeout> | null = null;
+  let diskIncidentsWriteChain: Promise<void> = Promise.resolve();
   function saveDiskIncidentsSoon() {
     if (ctx.disableDiskIO || process.env.NODE_ENV === "test") return;
     if (diskIncidentsTimer) return;
     diskIncidentsTimer = setTimeout(() => {
       diskIncidentsTimer = null;
-      try {
-        fs.mkdirSync(dataDir, { recursive: true });
-        fs.writeFileSync(incidentsFile + ".tmp", JSON.stringify({ updatedAt: Date.now(), incidents: incidents.slice(0, MAX_INCIDENTS) }));
-        fs.renameSync(incidentsFile + ".tmp", incidentsFile);
-      } catch {}
+      const payload = JSON.stringify({ updatedAt: Date.now(), incidents: incidents.slice(0, MAX_INCIDENTS) });
+      diskIncidentsWriteChain = diskIncidentsWriteChain.then(async () => {
+        try {
+          await fs.promises.mkdir(dataDir, { recursive: true });
+          await fs.promises.writeFile(incidentsFile + ".tmp", payload);
+          await fs.promises.rename(incidentsFile + ".tmp", incidentsFile);
+        } catch {}
+      });
     }, 350);
     diskIncidentsTimer.unref?.();
   }
@@ -328,15 +332,19 @@ export function createStabilityController(ctx: StabilityContext) {
     } catch {}
   }
 
+  let diskIndexWriteChain: Promise<void> = Promise.resolve();
   function saveDiskBackupsIndex() {
     if (ctx.disableDiskIO || process.env.NODE_ENV === "test") return;
-    try {
-      fs.mkdirSync(backupsDir, { recursive: true });
-      fs.writeFileSync(backupsIndexFile + ".tmp", JSON.stringify(backupsIndex, null, 2));
-      fs.renameSync(backupsIndexFile + ".tmp", backupsIndexFile);
-    } catch (e: any) {
-      console.error("[Stability] save index failed:", e?.message || e);
-    }
+    const payload = JSON.stringify(backupsIndex, null, 2);
+    diskIndexWriteChain = diskIndexWriteChain.then(async () => {
+      try {
+        await fs.promises.mkdir(backupsDir, { recursive: true });
+        await fs.promises.writeFile(backupsIndexFile + ".tmp", payload);
+        await fs.promises.rename(backupsIndexFile + ".tmp", backupsIndexFile);
+      } catch (e: any) {
+        console.error("[Stability] save index failed:", e?.message || e);
+      }
+    });
   }
 
   loadDiskIncidents();
@@ -962,15 +970,17 @@ export function createStabilityController(ctx: StabilityContext) {
       });
 
       const jsonBuf = Buffer.from(JSON.stringify(snapshotObj), "utf8");
-      const gzBuf = zlib.gzipSync(jsonBuf, { level: 6 });
+      const gzBuf = await new Promise<Buffer>((resolve, reject) => {
+        zlib.gzip(jsonBuf, { level: 6 }, (err, out) => (err ? reject(err) : resolve(out)));
+      });
 
       let storedOnDisk = false;
       const targetPath = safeResolveWithinDir(backupsDir, filename);
       if (targetPath && process.env.NODE_ENV !== "test") {
         try {
-          fs.mkdirSync(backupsDir, { recursive: true });
-          fs.writeFileSync(targetPath + ".tmp", gzBuf);
-          fs.renameSync(targetPath + ".tmp", targetPath);
+          await fs.promises.mkdir(backupsDir, { recursive: true });
+          await fs.promises.writeFile(targetPath + ".tmp", gzBuf);
+          await fs.promises.rename(targetPath + ".tmp", targetPath);
           storedOnDisk = true;
         } catch (e: any) {
           console.error("[Stability] backup disk write failed:", e?.message || e);
@@ -1081,7 +1091,7 @@ export function createStabilityController(ctx: StabilityContext) {
     }
     if (prevVer !== curVer) {
       db.settings._lastStabilityAppVersion = curVer;
-      ctx.save();
+      ctx.save("settings");
     }
   }
 
@@ -1090,26 +1100,29 @@ export function createStabilityController(ctx: StabilityContext) {
     const rec = backupsIndex.find((b) => b.id === id);
     const fileName = rec?.filename || `${id}.json.gz`;
     const diskPath = safeResolveWithinDir(backupsDir, fileName);
-    if (diskPath && fs.existsSync(diskPath)) {
-      const gzBuf = fs.readFileSync(diskPath);
-      return {
-        rec: rec || {
-          id,
-          createdAt: fs.statSync(diskPath).mtimeMs,
-          appVersion: "unknown",
-          season: ctx.S(),
-          triggerType: "manual",
-          reason: "Локальный бэкап",
-          sizeBytes: gzBuf.length,
-          compressed: true,
-          includesMatches: false,
-          counts: { teams: 0, players: 0, fixtures: 0, doneFixtures: 0, matchesCount: 0 },
-          filename: fileName,
-          storedOnDisk: true,
-          storedInPg: false,
-        },
-        gzBuf,
-      };
+    if (diskPath) {
+      try {
+        const st = await fs.promises.stat(diskPath);
+        const gzBuf = await fs.promises.readFile(diskPath);
+        return {
+          rec: rec || {
+            id,
+            createdAt: st.mtimeMs,
+            appVersion: "unknown",
+            season: ctx.S(),
+            triggerType: "manual",
+            reason: "Локальный бэкап",
+            sizeBytes: gzBuf.length,
+            compressed: true,
+            includesMatches: false,
+            counts: { teams: 0, players: 0, fixtures: 0, doneFixtures: 0, matchesCount: 0 },
+            filename: fileName,
+            storedOnDisk: true,
+            storedInPg: false,
+          },
+          gzBuf,
+        };
+      } catch {}
     }
     if (ctx.getPgActive()) {
       try {
@@ -1138,7 +1151,9 @@ export function createStabilityController(ctx: StabilityContext) {
   async function restoreBackupById(id: string, preserveSession?: { token?: string; session?: any }) {
     const loaded = await loadBackupBuffer(id);
     if (!loaded) throw new Error("Бэкап не найден");
-    const rawJson = zlib.gunzipSync(loaded.gzBuf).toString("utf8");
+    const rawJson = (await new Promise<Buffer>((resolve, reject) => {
+      zlib.gunzip(loaded.gzBuf, (err, out) => (err ? reject(err) : resolve(out)));
+    })).toString("utf8");
     const parsed = JSON.parse(rawJson);
     if (!parsed || typeof parsed !== "object" || !parsed.db || typeof parsed.db !== "object") {
       throw new Error("Некорректный формат файла бэкапа");
@@ -1181,7 +1196,7 @@ export function createStabilityController(ctx: StabilityContext) {
     if (parsed.matches && typeof parsed.matches === "object") {
       const mdir = ctx.getMatchesDir();
       try {
-        fs.mkdirSync(mdir, { recursive: true });
+        await fs.promises.mkdir(mdir, { recursive: true });
       } catch {}
       for (const [mid, mData] of Object.entries(parsed.matches)) {
         if (!/^[a-zA-Z0-9_-]{1,80}$/.test(mid)) continue;
@@ -1189,7 +1204,8 @@ export function createStabilityController(ctx: StabilityContext) {
         const mPath = safeResolveWithinDir(mdir, `${mid}.json`);
         if (mPath && process.env.NODE_ENV !== "test") {
           try {
-            fs.writeFileSync(mPath, JSON.stringify(mData));
+            await fs.promises.writeFile(mPath + ".tmp", JSON.stringify(mData));
+            await fs.promises.rename(mPath + ".tmp", mPath);
           } catch {}
         }
       }
@@ -1215,13 +1231,12 @@ export function createStabilityController(ctx: StabilityContext) {
       });
     } else if (process.env.NODE_ENV !== "test") {
       const dbFile = ctx.getDbFile();
-      fs.writeFileSync(dbFile + ".tmp", JSON.stringify(restoredDb));
-      fs.renameSync(dbFile + ".tmp", dbFile);
+      await fs.promises.writeFile(dbFile + ".tmp", JSON.stringify(restoredDb));
+      await fs.promises.rename(dbFile + ".tmp", dbFile);
       ctx.saveCodeRegistry();
     }
 
     ctx.invalidateAgg();
-    ctx.saveNow(true);
     return {
       restoredId: loaded.rec.id,
       reason: loaded.rec.reason,

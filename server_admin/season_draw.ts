@@ -356,7 +356,7 @@ function startOfficialSeasonBreak(typeRaw: string, opts: any = {}) {
     const siteLink = __srvCtx.db.settings.siteUrl ? `\n🔗 ${__srvCtx.esc(__srvCtx.db.settings.siteUrl)}/#/tournaments` : "";
     __srvCtx.tg(`${icon} <b>${__srvCtx.esc(sb.title)}</b>\n\n${__srvCtx.esc(sb.subtitle)}\n📅 <b>Даты паузы:</b> ${__srvCtx.esc(sb.startDate)} — ${__srvCtx.esc(sb.endDate)} (${actualDays} дн.)\n🏕️ Раздел «Сборы и турниры» открыт для всех клубов!\n🔄 Трансферное окно: <b>${__srvCtx.db.settings.transferWindow?.isOpen ? "ОТКРЫТО" : "по регламенту"}</b>${siteLink}`);
   }
-  __srvCtx.save();
+  __srvCtx.save(["settings", "clubNotifications", "teams"]);
   return getSeasonBreakState({ includeRounds: true });
 }
 function endOfficialSeasonBreak(opts: any = {}) {
@@ -404,7 +404,7 @@ function endOfficialSeasonBreak(opts: any = {}) {
     const label = prevType === "winter" ? "Зимняя пауза официально завершена" : "Летняя пауза официально завершена";
     __srvCtx.tg(`⚽ <b>${label}!</b>\nОфициальные матчи сезона ${__srvCtx.esc(__srvCtx.S())} возобновляются.`);
   }
-  __srvCtx.save();
+  __srvCtx.save(["settings", "clubNotifications", "teams"]);
   return getSeasonBreakState({ includeRounds: true });
 }
 function maybeAutoStartSeasonBreak() {
@@ -531,7 +531,7 @@ function ensureInitialBudgets() {
     }
     changed = true;
   }
-  if (changed) __srvCtx.save();
+  if (changed) __srvCtx.save(["budgetHistory", "teams"]);
 }
 function getPreviousSeason(season) {
   const parts = String(season || "").split("/");
@@ -660,7 +660,7 @@ function ensureSuperCupFixture(sName, startDate) {
         if (!existing.gameDate) { existing.gameDate = existing.date; changed = true; }
       }
     }
-    if (changed) __srvCtx.save();
+    if (changed) __srvCtx.save("fixtures");
     return existing;
   }
   if (!startDate && (__srvCtx.db.settings.scheduleCleared || __srvCtx.db.settings.manualDraw)) {
@@ -689,7 +689,7 @@ function ensureSuperCupFixture(sName, startDate) {
   };
   __srvCtx.db.fixtures.unshift(newFx);
   __srvCtx.assignReferee(newFx);
-  __srvCtx.save();
+  __srvCtx.save(["settings", "fixtures"]);
   return newFx;
 }
 function calculateCupPrizeSuggestions() {
@@ -844,7 +844,7 @@ function checkMidnightScheduleTick() {
   if (hour !== 0) return;
   if (__srvCtx.db.settings.tgDailyScheduleSentDate === dateStr) return;
   __srvCtx.db.settings.tgDailyScheduleSentDate = dateStr;
-  __srvCtx.save();
+  __srvCtx.save("settings");
   const digest = __srvCtx.buildTodayMatchesTgMessage(dateStr);
   if (digest.count > 0 && digest.text) {
     __srvCtx.tg(digest.text);
@@ -1172,7 +1172,7 @@ function generateSeasonPlayoffs(targetSeason) {
   });
   __srvCtx.ensureDualTimes(season, false);
   __srvCtx.invalidateAgg();
-  __srvCtx.save();
+  __srvCtx.save("fixtures");
   return { ok: 1, created: newFixtures.length, playoffs: getSeasonPlayoffs(season) };
 }
 function performSeasonRotation(customNextSeason, customStartDate, force = false) {
@@ -1360,7 +1360,7 @@ function performSeasonRotation(customNextSeason, customStartDate, force = false)
   sbReset.endedAt = Date.now();
   sbReset.dismissedKeys = [];
   __srvCtx.invalidateAgg();
-  __srvCtx.save();
+  __srvCtx.save("settings");
   const scInfo = determineSuperCupTeams(nextSeason);
   report.supercup = {
     home: scInfo.homeName,
@@ -1607,7 +1607,7 @@ ${resultsSummary || brief.participantsText}
     __srvCtx.db.liveDraw.postdrawScripts = { ...(__srvCtx.db.liveDraw.postdrawScripts || {}), [tournament]: phrases };
     __srvCtx.db.liveDraw.postdrawMeta = { ...(__srvCtx.db.liveDraw.postdrawMeta || {}), [tournament]: { aiGenerated, resultsSummary, generatedAt: Date.now() } };
   }
-  __srvCtx.save();
+  __srvCtx.save("liveDraw");
 
   return {
     phrases,
@@ -1686,7 +1686,7 @@ __srvCtx.app.post("/api/admin/draw/start", __srvCtx.admin, (req, res) => {
     postdrawMeta: {},
     viewers
   };
-  __srvCtx.save();
+  __srvCtx.save(["cupState2026", "fixtures", "tournaments", "liveDraw"]);
   const appUrl = (process.env.APP_URL || __srvCtx.db.settings?.siteUrl || "http://localhost:3000").replace(/\/+$/, "");
   const tTitle = tournament === "media_cup" ? "Winline \u041A\u0443\u0431\u043A\u0430 \u041C\u0435\u0434\u0438\u0430\u043B\u0438\u0433\u0438 (MFL)" : tournament === "cup_regions" ? "FONBET \u041A\u0443\u0431\u043A\u0430 \u0420\u043E\u0441\u0441\u0438\u0438 (\u041F\u0443\u0442\u044C \u0420\u0435\u0433\u0438\u043E\u043D\u043E\u0432 \xB7 \u041C\u0435\u0434\u0438\u0430\u043B\u0438\u0433\u0430 vs 2-\u044F \u043B\u0438\u0433\u0430)" : "FONBET \u041A\u0443\u0431\u043A\u0430 \u0420\u043E\u0441\u0441\u0438\u0438 (\u041F\u0443\u0442\u044C \u0420\u041F\u041B)";
   try {
@@ -1761,7 +1761,7 @@ __srvCtx.app.post("/api/admin/draw/stop", __srvCtx.admin, (req, res) => {
     } catch (err) {
     }
   }
-  __srvCtx.save();
+  __srvCtx.save("liveDraw");
   res.json({ ok: 1, liveDraw: __srvCtx.db.liveDraw });
 });
 __srvCtx.app.post("/api/admin/draw/clear-groups", __srvCtx.admin, (req, res) => {
@@ -1805,7 +1805,7 @@ __srvCtx.app.post("/api/admin/draw/clear-groups", __srvCtx.admin, (req, res) => 
     }
     cleared.push(`\u041A\u0443\u0431\u043E\u043A \u041C\u0435\u0434\u0438\u0430\u043B\u0438\u0433\u0438 (\u0441\u0435\u0442\u043A\u0430/\u0442\u0443\u0440\u043D\u0438\u0440 \u0443\u0434\u0430\u043B\u0435\u043D\u044B, \u043E\u0447\u0438\u0449\u0435\u043D\u043E ${removed} \u043C\u0430\u0442\u0447\u0435\u0439)`);
   }
-  __srvCtx.save();
+  __srvCtx.save(["fixtures", "liveDraw", "tournaments"]);
   __srvCtx.invalidateAgg();
   res.json({
     ok: 1,
@@ -1824,7 +1824,7 @@ __srvCtx.app.post("/api/draw/tg-event", (req, res) => {
   if (__srvCtx.db.liveDraw) {
     __srvCtx.db.liveDraw.viewers = getDrawRealViewersCount();
   }
-  __srvCtx.save();
+  __srvCtx.save(["tournaments", "fixtures", "liveDraw", "settings"]);
   try {
     const drawComp = __srvCtx.db.liveDraw?.tournament === "media_cup" ? "media_cup" : "cup";
     const sendDraw = (msg: string) => __srvCtx.tgComp(drawComp, msg, { ruleKey: "transfersAndNews", kind: "draw" });
@@ -1969,7 +1969,7 @@ __srvCtx.app.post("/api/admin/draw/apply-cup-rpl", __srvCtx.admin, async (req, r
   __srvCtx.db.fixtures.push(...newFixtures);
   __srvCtx.syncRplFridaySchedules();
   __srvCtx.ensureDualTimes(season, false);
-  __srvCtx.save();
+  __srvCtx.save("fixtures");
   __srvCtx.invalidateAgg();
   res.json({ ok: 1, message: "\u0413\u0440\u0443\u043F\u043F\u043E\u0432\u043E\u0439 \u044D\u0442\u0430\u043F \u041F\u0443\u0442\u0438 \u0420\u041F\u041B \u0443\u0441\u043F\u0435\u0448\u043D\u043E \u0441\u0444\u043E\u0440\u043C\u0438\u0440\u043E\u0432\u0430\u043D \u043F\u043E \u0438\u0442\u043E\u0433\u0430\u043C \u0436\u0435\u0440\u0435\u0431\u044C\u0451\u0432\u043A\u0438!", count: newFixtures.length });
 });
@@ -2010,7 +2010,7 @@ __srvCtx.app.post("/api/admin/draw/apply-cup-regions", __srvCtx.admin, async (re
   });
   __srvCtx.db.fixtures.push(...newFixtures);
   __srvCtx.ensureDualTimes(season, false);
-  __srvCtx.save();
+  __srvCtx.save(["cupState2026", "fixtures"]);
   __srvCtx.invalidateAgg();
   res.json({ ok: 1, message: `1-\u0439 \u0440\u0430\u0443\u043D\u0434 \u041F\u0443\u0442\u0438 \u0440\u0435\u0433\u0438\u043E\u043D\u043E\u0432 \u0441\u0444\u043E\u0440\u043C\u0438\u0440\u043E\u0432\u0430\u043D (${newFixtures.length} \u043C\u0430\u0442\u0447\u0435\u0439)!` });
 });
@@ -2104,7 +2104,7 @@ __srvCtx.app.post("/api/admin/draw/apply-media-cup", __srvCtx.admin, async (req,
   };
   __srvCtx.db.tournaments.push(trn);
   __srvCtx.db.fixtures.push(...newFixtures);
-  __srvCtx.save();
+  __srvCtx.save(["tournaments", "fixtures"]);
   __srvCtx.invalidateAgg();
   res.json({ ok: 1, message: `\u041A\u0443\u0431\u043E\u043A \u041C\u0435\u0434\u0438\u0430\u043B\u0438\u0433\u0438 \xAB${name}\xBB \u0443\u0441\u043F\u0435\u0448\u043D\u043E \u0443\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D (${newFixtures.length} \u043C\u0430\u0442\u0447\u0435\u0439)!`, tournament: trn });
 });
@@ -2203,7 +2203,7 @@ __srvCtx.app.post("/api/admin/playoffs/run-all", __srvCtx.admin, async (req, res
       }
     }
     __srvCtx.invalidateAgg();
-    __srvCtx.save();
+    __srvCtx.save(["fixtures", "cupState2026", "tournaments", "predictions", "settings"]);
     res.json({ ok: 1, ran: scheduled.length, playoffs: getSeasonPlayoffs(__srvCtx.S()) });
   } catch (e) {
     __srvCtx.fail(res, e.message);
@@ -2245,7 +2245,7 @@ __srvCtx.app.post("/api/season/switch", async (req, res) => {
   }
   __srvCtx.ensureDualTimes(target);
   __srvCtx.invalidateAgg();
-  __srvCtx.save();
+  __srvCtx.save(["fixtures", "settings"]);
   res.json({ ok: 1, season: __srvCtx.S(), seasons: getAvailableSeasons() });
 });
 __srvCtx.app.post("/api/admin/schedule/real-times", __srvCtx.admin, (req, res) => {
@@ -2253,7 +2253,7 @@ __srvCtx.app.post("/api/admin/schedule/real-times", __srvCtx.admin, (req, res) =
     __srvCtx.db.settings.realStartDate = req.body.realStartDate;
   }
   __srvCtx.ensureDualTimes(__srvCtx.S(), true);
-  __srvCtx.save();
+  __srvCtx.save(["fixtures", "settings"]);
   res.json({ ok: 1, realStartDate: __srvCtx.db.settings.realStartDate, fixtures: __srvCtx.seasonFx().length });
 });
 __srvCtx.app.post("/api/admin/schedule/delete", __srvCtx.admin, async (req, res) => {
@@ -2281,7 +2281,7 @@ __srvCtx.app.post("/api/admin/schedule/delete", __srvCtx.admin, async (req, res)
   } catch {
   }
   __srvCtx.invalidateAgg();
-  __srvCtx.saveNow();
+  __srvCtx.saveNow(false, ["settings", "fixtures"]);
   res.json({ ok: 1, season: targetSeason, deletedCount, remainingFixtures: __srvCtx.db.fixtures.length });
 });
 __srvCtx.app.post("/api/admin/season-break/start", __srvCtx.admin, async (req, res) => {
@@ -2350,7 +2350,7 @@ __srvCtx.app.post("/api/admin/season-break/config", __srvCtx.admin, (req, res) =
     }
     __srvCtx.invalidateAgg();
   }
-  __srvCtx.save();
+  __srvCtx.save("settings");
   if (sb.autoStart) maybeAutoStartSeasonBreak();
   res.json({
     ok: 1,

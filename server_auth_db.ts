@@ -2,6 +2,7 @@
 // Auth, secrets, PostgreSQL/file database & sync
 // Extracted from server.ts (69 top-level declarations, 6 routes).
 import type { Express } from "express";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { ALLOWED_CLEANUP_REASONS, buildCleanupBackupTableName, buildCleanupPlan } from "./scripts/cleanup_player_templates_core.mjs";
 import {
   ALLOWED_STAFF_OFFICIALS_REASONS,
@@ -19,8 +20,10 @@ export function registerAuthDbModule(app: Express, __srvCtx: any) {
     canManageClubId: { enumerable: true, configurable: true, get: () => canManageClubId },
     cleanSecretKeyValue: { enumerable: true, configurable: true, get: () => cleanSecretKeyValue },
     connConfig: { enumerable: true, configurable: true, get: () => connConfig },
+    durableHttpSaveMiddleware: { enumerable: true, configurable: true, get: () => durableHttpSaveMiddleware },
     getSecretsStatus: { enumerable: true, configurable: true, get: () => getSecretsStatus },
     hasStaffRole: { enumerable: true, configurable: true, get: () => hasStaffRole },
+    httpSaveCtx: { enumerable: true, configurable: true, get: () => httpSaveCtx },
     initOrReloadDatabaseStorage: { enumerable: true, configurable: true, get: () => initOrReloadDatabaseStorage },
     isRegularFile: { enumerable: true, configurable: true, get: () => isRegularFile },
     jstr: { enumerable: true, configurable: true, get: () => jstr },
@@ -30,6 +33,7 @@ export function registerAuthDbModule(app: Express, __srvCtx: any) {
     md5: { enumerable: true, configurable: true, get: () => md5 },
     normalizeDbUrlValue: { enumerable: true, configurable: true, get: () => normalizeDbUrlValue },
     pgActive: { enumerable: true, configurable: true, get: () => pgActive, set: (v: any) => { pgActive = v; } },
+    pgFlushTargets: { enumerable: true, configurable: true, get: () => pgFlushTargets },
     pgRequired: { enumerable: true, configurable: true, get: () => pgRequired, set: (v: any) => { pgRequired = v; } },
     pgClearAiHistory: { enumerable: true, configurable: true, get: () => pgClearAiHistory },
     pgCommitDictEntries: { enumerable: true, configurable: true, get: () => pgCommitDictEntries },
@@ -367,28 +371,39 @@ KEY_TO_TABLE_MAP.set("settings", "settings");
 TABLE_DEF_MAP.set("kv", { kind: "kv" });
 KEY_TO_TABLE_MAP.set("kv", "kv");
 
+var httpSaveCtx = new AsyncLocalStorage<{ tables: Set<string>; kvKeys: Set<string>; full: boolean; touched: boolean }>();
+
 function markDirty(keys?: string | string[] | Set<string>) {
+  const reqStore = httpSaveCtx.getStore();
+  if (reqStore) reqStore.touched = true;
   if (!keys) {
     fullScanPending = true;
+    if (reqStore) reqStore.full = true;
     return;
   }
   const list = typeof keys === "string" ? [keys] : Array.from(keys);
   if (!list.length) {
     fullScanPending = true;
+    if (reqStore) reqStore.full = true;
     return;
   }
   for (const raw of list) {
     const k = String(raw || "").trim();
     if (!k || k === "*") {
       fullScanPending = true;
+      if (reqStore) reqStore.full = true;
       continue;
     }
     if (TABLE_DEF_MAP.has(k)) {
       dirtyTables.add(k);
+      if (reqStore) reqStore.tables.add(k);
     } else if (KEY_TO_TABLE_MAP.has(k)) {
-      dirtyTables.add(KEY_TO_TABLE_MAP.get(k)!);
+      const tbl = KEY_TO_TABLE_MAP.get(k)!;
+      dirtyTables.add(tbl);
+      if (reqStore) reqStore.tables.add(tbl);
     } else if (!HANDLED.has(k)) {
       dirtyKvKeys.add(k);
+      if (reqStore) reqStore.kvKeys.add(k);
     }
   }
 }
@@ -1031,7 +1046,10 @@ function schedule(ms) {
   }, ms);
 }
 function pgQueueState(get, immediate = false, dirtyKeys?: string | string[] | Set<string>) {
-  if (!pgActive) return;
+  if (!pgActive) {
+    if (httpSaveCtx.getStore() && pgRequired) markDirty(dirtyKeys);
+    return;
+  }
   __srvCtx.getDb = get;
   markDirty(dirtyKeys);
   if (immediate) {
@@ -1042,6 +1060,84 @@ function pgQueueState(get, immediate = false, dirtyKeys?: string | string[] | Se
     return enqueueRunState();
   }
   schedule(STATE_DELAY_MS);
+}
+
+async function pgFlushTargets(db2: any, target: { tables?: Set<string>; kvKeys?: Set<string>; full?: boolean }) {
+  if (!pgActive) {
+    if (pgRequired) throw new Error("PostgreSQL недоступен — изменение не сохранено");
+    return { upserts: 0, deletes: 0 };
+  }
+  const prev = __srvCtx.stateRunning || Promise.resolve();
+  let result = { upserts: 0, deletes: 0 };
+  const exec = async () => {
+    const doFull = !!target.full || lastSynced.size === 0;
+    const snapTables = new Set(target.tables || []);
+    const snapKvKeys = new Set(target.kvKeys || []);
+    if (!doFull && !snapTables.size && !snapKvKeys.size) return;
+    if (doFull) {
+      fullScanPending = false;
+      dirtyTables.clear();
+      dirtyKvKeys.clear();
+      try {
+        result = await syncState(db2, false);
+      } catch (e) {
+        fullScanPending = true;
+        throw e;
+      }
+    } else {
+      for (const t of snapTables) dirtyTables.delete(t);
+      for (const k of snapKvKeys) dirtyKvKeys.delete(k);
+      try {
+        result = await syncState(db2, false, { tables: snapTables, kvKeys: snapKvKeys });
+      } catch (e) {
+        for (const t of snapTables) dirtyTables.add(t);
+        for (const k of snapKvKeys) dirtyKvKeys.add(k);
+        throw e;
+      }
+    }
+  };
+  const next = prev.catch(() => {}).then(exec);
+  const tracked = next.catch(() => {});
+  __srvCtx.stateRunning = tracked.finally(() => {
+    if (__srvCtx.stateRunning === tracked) __srvCtx.stateRunning = null;
+  });
+  await next;
+  return result;
+}
+
+var DURABLE_SKIP_RE = /^\/api\/(?:login|logout|presence|live(?:\/|$)|analytics\/ping|ads\/track|metrics|health|state)/i;
+function durableHttpSaveMiddleware(req: any, res: any, next: any) {
+  const m = String(req.method || "").toUpperCase();
+  if ((m !== "POST" && m !== "PUT" && m !== "PATCH" && m !== "DELETE") || !String(req.path || "").startsWith("/api/") || DURABLE_SKIP_RE.test(String(req.path || ""))) {
+    return next();
+  }
+  const store = { tables: new Set<string>(), kvKeys: new Set<string>(), full: false, touched: false };
+  const origJson = res.json.bind(res);
+  let flushed = false;
+  res.json = (body: any) => {
+    if (flushed || res.headersSent || res.statusCode >= 400 || !store.touched) {
+      return origJson(body);
+    }
+    if (!pgActive && !pgRequired) {
+      return origJson(body);
+    }
+    flushed = true;
+    const targetDb = __srvCtx.getDb ? __srvCtx.getDb() : __srvCtx.db;
+    pgFlushTargets(targetDb, store)
+      .then(() => {
+        if (!res.headersSent) origJson(body);
+      })
+      .catch((e: any) => {
+        console.error("PostgreSQL: ошибка сохранения HTTP-запроса", req.method, req.path, e?.message || e);
+        __srvCtx.stabilityCtrl?.recordDatabaseError(`HTTP ${req.method} ${req.path}`, e);
+        if (!res.headersSent) {
+          res.status(503);
+          origJson({ ok: 0, error: "Не удалось сохранить изменения в PostgreSQL — повторите попытку позже." });
+        }
+      });
+    return res;
+  };
+  return httpSaveCtx.run(store, () => next());
 }
 function hasPopulatedSecretsObj(sec: any): boolean {
   if (!sec || typeof sec !== "object") return false;
@@ -1234,7 +1330,7 @@ function syncSecretsFromDisk(force = false) {
         __srvCtx.saveCodeRegistry();
       }
     }
-    if (changed) __srvCtx.save();
+    if (changed) __srvCtx.save("settings");
     return true;
   } catch (e) {
     console.warn("[Secrets] Ошибка синхронизации secrets.json:", e?.message || e);
@@ -1637,7 +1733,7 @@ function load() {
   for (const list of sortedTourLists) {
     __srvCtx.assignTourReferees(list, needsRotationRebalance);
   }
-  __srvCtx.save();
+  __srvCtx.save(["fixtures", "referees"]);
   __srvCtx.db.comps = __srvCtx.COMPS;
   const wantedMap = /* @__PURE__ */ new Map();
   for (const [name, city, lat, lon, stadium] of __srvCtx.RPL) wantedMap.set(name, { comp: "rpl", city, stadium, lat, lon });
@@ -1807,7 +1903,7 @@ __srvCtx.app.post("/api/login", async (req, res) => {
     __srvCtx.linkTelegramToClub(__srvCtx.getAdsCtx(), s.teamId, req);
     __srvCtx.recordClubActivity(s.teamId, { isLogin: true, immediateSave: !pgActive });
   }
-  if (!pgActive) __srvCtx.save();
+  if (!pgActive) __srvCtx.save(["teams", "sessions", "clubActivity"]);
   res.json({ token, ...s, team: s.teamId ? __srvCtx.pubTeam(__srvCtx.team(s.teamId), s?.role === "admin") : null, code: s.code || raw });
 });
 __srvCtx.app.post("/api/logout", async (req, res) => {
@@ -1823,7 +1919,7 @@ __srvCtx.app.post("/api/logout", async (req, res) => {
       }
     }
     delete __srvCtx.db.sessions[token];
-    if (!pgActive) __srvCtx.save();
+    if (!pgActive) __srvCtx.save("sessions");
   }
   res.json({ ok: 1 });
 });
@@ -1964,7 +2060,7 @@ __srvCtx.app.post("/api/admin/secrets/import", __srvCtx.admin, async (req, res) 
   if (dbUrl) {
     await initOrReloadDatabaseStorage({ preserveToken: req.tok, preserveSession: req.sess });
   } else {
-    __srvCtx.save();
+    __srvCtx.save("settings");
   }
   res.json({
     ok: 1,

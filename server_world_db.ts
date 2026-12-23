@@ -204,18 +204,42 @@ function loadCodeRegistry() {
   }
 }
 
+var _codeSaveRunning = false;
+var _codeSaveQueued = false;
+
 function saveCodeRegistry() {
   if (__srvCtx.pgActive) {
     pgCodes = { admin: codeReg.admin, clubs: { ...codeReg.clubs } };
     __srvCtx.pgSyncCodes(codeReg);
     return;
   }
-  try {
-    fs3.writeFileSync(CODES_FILE + ".tmp", JSON.stringify(codeReg, null, 2));
-    fs3.renameSync(CODES_FILE + ".tmp", CODES_FILE);
-  } catch (e) {
-    console.error("codes save:", e.message);
+  if (process.env.NODE_ENV === "test") return;
+  if (_codeSaveRunning) {
+    _codeSaveQueued = true;
+    return;
   }
+  _codeSaveRunning = true;
+  let payload = "";
+  try {
+    payload = JSON.stringify(codeReg, null, 2);
+  } catch (e: any) {
+    _codeSaveRunning = false;
+    console.error("codes save:", e?.message || e);
+    return;
+  }
+  const tmpFile = CODES_FILE + ".tmp";
+  fs3.promises.writeFile(tmpFile, payload)
+    .then(() => fs3.promises.rename(tmpFile, CODES_FILE))
+    .catch((e: any) => {
+      console.error("codes save:", e?.message || e);
+    })
+    .finally(() => {
+      _codeSaveRunning = false;
+      if (_codeSaveQueued) {
+        _codeSaveQueued = false;
+        saveCodeRegistry();
+      }
+    });
 }
 
 function ensureTeamCodes() {
@@ -1077,11 +1101,23 @@ function saveNow(immediatePg = false, dirtyKeys?: string | string[] | Set<string
 
 var mcache = /* @__PURE__ */ new Map();
 
-var MAX_MATCH_CACHE = 80;
+var MAX_MATCH_CACHE = 160;
+
+var MATCH_FETCH_BATCH_SIZE = 20;
 
 var matchMissingCache = /* @__PURE__ */ new Map();
 
 var matchFetchInflight = /* @__PURE__ */ new Map();
+
+var matchFileWriteChains = /* @__PURE__ */ new Map<string, Promise<void>>();
+
+function touchMatchCache(id: string) {
+  if (!id || !mcache.has(id)) return undefined;
+  const val = mcache.get(id);
+  mcache.delete(id);
+  mcache.set(id, val);
+  return val;
+}
 
 function setMatchCache(id: string, m: any) {
   if (!id || !m) return;
@@ -1100,7 +1136,7 @@ function setMatchCache(id: string, m: any) {
 
 async function ensureMatch(id: string, includeScheduled = false) {
   if (!id) return null;
-  if (mcache.has(id)) return mcache.get(id);
+  if (mcache.has(id)) return touchMatchCache(id);
   if (!__srvCtx.pgActive) return getMatch(id);
   const f = fx(id);
   if (!includeScheduled && f && f.status === "scheduled") return null;
@@ -1127,27 +1163,66 @@ async function ensureMatch(id: string, includeScheduled = false) {
 async function ensureMatches(ids: string[]) {
   if (!__srvCtx.pgActive || !Array.isArray(ids) || !ids.length) return;
   const now = Date.now();
-  const missing: string[] = [];
+  const seen = new Set<string>();
+  const waitPromises: Promise<any>[] = [];
+  const toFetch: string[] = [];
   for (const rawId of ids) {
     const id = String(rawId || "");
-    if (!id || mcache.has(id)) continue;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    if (mcache.has(id)) {
+      touchMatchCache(id);
+      continue;
+    }
     const f = fx(id);
     if (f && f.status === "scheduled") continue;
     const missedAt = matchMissingCache.get(id);
     if (missedAt && now - missedAt < 6e4) continue;
-    if (!missing.includes(id)) missing.push(id);
+    const inflight = matchFetchInflight.get(id);
+    if (inflight) {
+      waitPromises.push(inflight);
+      continue;
+    }
+    toFetch.push(id);
   }
-  if (!missing.length) return;
-  const loaded = await __srvCtx.pgLoadMatchesByIds(missing);
-  for (const id of missing) {
-    const m = loaded.get(id);
-    if (m) setMatchCache(id, m);
-    else matchMissingCache.set(id, Date.now());
+  for (let i = 0; i < toFetch.length; i += MATCH_FETCH_BATCH_SIZE) {
+    const chunk = toFetch.slice(i, i + MATCH_FETCH_BATCH_SIZE);
+    const resolvers = new Map<string, { resolve: (v: any) => void; reject: (e: any) => void }>();
+    for (const id of chunk) {
+      const p = new Promise<any>((resolve, reject) => {
+        resolvers.set(id, { resolve, reject });
+      });
+      // Prevent unhandled rejection if caller only awaits waitPromises via allSettled
+      p.catch(() => {});
+      matchFetchInflight.set(id, p);
+      waitPromises.push(p);
+    }
+    __srvCtx.pgLoadMatchesByIds(chunk).then(
+      (loaded: Map<string, any>) => {
+        const missAt = Date.now();
+        for (const id of chunk) {
+          const m = loaded?.get ? loaded.get(id) : null;
+          if (m) setMatchCache(id, m);
+          else matchMissingCache.set(id, missAt);
+          matchFetchInflight.delete(id);
+          resolvers.get(id)?.resolve(m || null);
+        }
+      },
+      (err: any) => {
+        for (const id of chunk) {
+          matchFetchInflight.delete(id);
+          resolvers.get(id)?.reject(err);
+        }
+      }
+    );
+  }
+  if (waitPromises.length) {
+    await Promise.all(waitPromises);
   }
 }
 
 var getMatch = (id) => {
-  if (mcache.has(id)) return mcache.get(id);
+  if (mcache.has(id)) return touchMatchCache(id);
   if (__srvCtx.pgActive) return null;
   try {
     const m = JSON.parse(fs3.readFileSync(path3.join(__srvCtx.MDIR, id + ".json"), "utf8"));
@@ -1158,6 +1233,31 @@ var getMatch = (id) => {
   }
 };
 
+function writeMatchFileAtomicAsync(id: string, m: any): Promise<void> {
+  let payload = "";
+  try {
+    payload = JSON.stringify(m);
+  } catch (e) {
+    return Promise.reject(e);
+  }
+  const dest = path3.join(__srvCtx.MDIR, id + ".json");
+  const tmp = `${dest}.${process.pid}.tmp`;
+  const prev = matchFileWriteChains.get(id) || Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(async () => {
+      await fs3.promises.writeFile(tmp, payload);
+      await fs3.promises.rename(tmp, dest);
+    })
+    .finally(() => {
+      if (matchFileWriteChains.get(id) === next) {
+        matchFileWriteChains.delete(id);
+      }
+    });
+  matchFileWriteChains.set(id, next);
+  return next;
+}
+
 var putMatch = (id, m) => {
   setMatchCache(id, m);
   if (__srvCtx.pgActive) {
@@ -1165,7 +1265,9 @@ var putMatch = (id, m) => {
     return;
   }
   if (process.env.NODE_ENV === "test") return;
-  fs3.writeFileSync(path3.join(__srvCtx.MDIR, id + ".json"), JSON.stringify(m));
+  writeMatchFileAtomicAsync(id, m).catch((e: any) => {
+    console.error("putMatch:", id, e?.message || e);
+  });
 };
 
 var putMatchNow = async (id, m) => {
@@ -1175,7 +1277,7 @@ var putMatchNow = async (id, m) => {
     return;
   }
   if (process.env.NODE_ENV === "test") return;
-  fs3.writeFileSync(path3.join(__srvCtx.MDIR, id + ".json"), JSON.stringify(m));
+  await writeMatchFileAtomicAsync(id, m);
 };
 
 var S = () => __srvCtx.db.settings.season;

@@ -1337,9 +1337,32 @@ async function boot() {
   }
   route();
 
-  // Фоновый опрос для моментального появления вкладки Жеребьёвки, официальной паузы, уведомлений и таймера правок
+  // Адаптивный фоновый опрос: 4с во время лайв-матчей/жеребьёвки/эфира, 12с в покое, пауза в скрытой вкладке и backoff при ошибках
   let statePollInflight = false;
+  let statePollTimer: any = null;
+  let statePollErrors = 0;
   let lastStatePollAt = Date.now();
+  function nextStatePollDelayMs() {
+    const isBusy = !!(
+      (Array.isArray(S.st?.live) && S.st.live.length > 0) ||
+      S.st?.liveDraw?.active ||
+      S.st?.matchTvLive?.active
+    );
+    const base = isBusy ? 4000 : 12000;
+    if (statePollErrors <= 0) return base;
+    return Math.min(30000, base * Math.pow(2, Math.min(statePollErrors, 3)));
+  }
+  function scheduleNextStatePoll(delayMs?: number) {
+    if (statePollTimer) {
+      clearTimeout(statePollTimer);
+      statePollTimer = null;
+    }
+    if (typeof document !== 'undefined' && document.hidden) return;
+    statePollTimer = setTimeout(() => {
+      statePollTimer = null;
+      void pollBackgroundState();
+    }, delayMs ?? nextStatePollDelayMs());
+  }
   async function pollBackgroundState() {
     if (statePollInflight) return;
     if (typeof document !== 'undefined' && document.hidden) return;
@@ -1347,6 +1370,7 @@ async function boot() {
     lastStatePollAt = Date.now();
     try {
       const fresh = await api(getStateApiUrl(true));
+      statePollErrors = 0;
       if (fresh) {
         const prevSeason = S.st?.season || '';
         const prevVersion = S.st?.version || '';
@@ -1394,16 +1418,29 @@ async function boot() {
           route();
         }
       }
-    } catch (e: any) {}
+    } catch (e: any) {
+      statePollErrors = Math.min(statePollErrors + 1, 5);
+    }
     finally {
       statePollInflight = false;
+      scheduleNextStatePoll();
     }
   }
-  setInterval(pollBackgroundState, 4000);
+  scheduleNextStatePoll();
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && (Date.now() - lastStatePollAt) >= 3500) {
+      if (document.hidden) {
+        if (statePollTimer) {
+          clearTimeout(statePollTimer);
+          statePollTimer = null;
+        }
+        return;
+      }
+      const elapsed = Date.now() - lastStatePollAt;
+      if (elapsed >= 3500) {
         void pollBackgroundState();
+      } else {
+        scheduleNextStatePoll(Math.max(1000, nextStatePollDelayMs() - elapsed));
       }
     });
   }
