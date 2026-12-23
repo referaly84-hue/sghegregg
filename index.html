@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VRPL — футбольный симулятор РПЛ и Кубка России</title>
+<meta name="description" content="Интерактивный симулятор российского футбола в Telegram и браузере: РПЛ, Первая лига, Кубок России, LIVE-эфиры, прогнозы на тур, управление клубом и сборная России." />
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+<meta name="theme-color" content="#0d2f21" />
+<link rel="manifest" href="/site.webmanifest" />
+<link rel="alternate" type="text/plain" title="LLM Context" href="/llms.txt" />
+<link rel="alternate" type="application/rss+xml" title="VRPL — Результаты матчей" href="/rss.xml" />
+<meta property="og:locale" content="ru_RU" />
+<meta property="og:title" content="VRPL — футбольный симулятор РПЛ и Кубка России" />
+<meta property="og:description" content="Интерактивный симулятор российского футбола в Telegram и браузере: РПЛ, Первая лига, Кубок России, LIVE-эфиры, прогнозы на тур, управление клубом и сборная России." />
+<meta property="og:site_name" content="VRPL" />
+<meta property="og:image" content="/og-cover.webp" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="VRPL" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="" />
+<link rel="canonical" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="VRPL — футбольный симулятор РПЛ и Кубка России" />
+<meta name="twitter:description" content="Интерактивный симулятор российского футбола в Telegram и браузере: РПЛ, Первая лига, Кубок России, LIVE-эфиры, прогнозы на тур, управление клубом и сборная России." />
+<meta name="twitter:image" content="/og-cover.webp" />
+<script>
+  try {
+    var _canonUrl = window.location.origin + window.location.pathname;
+    var _canonEl = document.querySelector('link[rel="canonical"]');
+    if (_canonEl) _canonEl.setAttribute('href', _canonUrl);
+    var _ogUrlEl = document.querySelector('meta[property="og:url"]');
+    if (_ogUrlEl) _ogUrlEl.setAttribute('content', _canonUrl);
+  } catch (e) {}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "VRPL",
+  "applicationCategory": "GameApplication",
+  "operatingSystem": "All",
+  "inLanguage": "ru",
+  "description": "Интерактивный симулятор футбола с жеребьевкой, прогнозами на тур, профилями владельцев и сборной России.",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "RUB"
+  }
+}
+</script>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d2f21'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23f0c419' stroke-width='2.5'/%3E%3Ctext x='16' y='20.5' text-anchor='middle' font-family='sans-serif' font-weight='800' font-size='10' fill='%23ffffff'%3ERPL%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://api.adsgram.ai" crossorigin>
+<link rel="preconnect" href="https://sad.adsgram.ai" crossorigin>
+<link rel="preconnect" href="https://images.adsgram.ai" crossorigin>
+<script>
+  window.__RPL_BOOTED__ = false;
+  window.__RPL_TG_READY__ = false;
+  window.__initTelegramWebApp__ = function () {
+    try {
+      if (window.Telegram && window.Telegram.WebApp && !window.__RPL_TG_READY__) {
+        window.__RPL_TG_READY__ = true;
+        window.Telegram.WebApp.ready();
+        window.Telegram.WebApp.expand();
+        if (window.Telegram.WebApp.enableClosingConfirmation) {
+          window.Telegram.WebApp.enableClosingConfirmation();
+        }
+      }
+    } catch (e) {}
+  };
+</script>
+<script src="https://telegram.org/js/telegram-web-app.js" async onload="window.__initTelegramWebApp__()"></script>
+<script>
+  window.__ADSGRAM_SDK_STATE__ = 'loading';
+  window.__ADSGRAM_SDK_SRC__ = 'head';
+  window.__loadAdsgramFallback = function () {
+    if (window.__ADSGRAM_FALLBACK_STARTED__ || (window.Adsgram && typeof window.Adsgram.init === 'function')) return;
+    window.__ADSGRAM_FALLBACK_STARTED__ = true;
+    try {
+      var s = document.createElement('script');
+      s.src = '/api/ads/sdk.js';
+      s.async = true;
+      s.onload = function () {
+        if (window.Adsgram && typeof window.Adsgram.init === 'function') {
+          window.__ADSGRAM_SDK_STATE__ = 'loaded';
+          window.__ADSGRAM_SDK_SRC__ = 'proxy';
+        }
+      };
+      s.onerror = function () {
+        if (!window.Adsgram || typeof window.Adsgram.init !== 'function') {
+          window.__ADSGRAM_SDK_STATE__ = 'error_all';
+        }
+      };
+      document.head.appendChild(s);
+    } catch (e) {}
+  };
+  setTimeout(function () {
+    if (!window.Adsgram || typeof window.Adsgram.init !== 'function') {
+      window.__loadAdsgramFallback();
+    }
+  }, 1200);
+</script>
+<script src="https://sad.adsgram.ai/js/sad.min.js" async onload="window.__ADSGRAM_SDK_STATE__='loaded';window.__ADSGRAM_SDK_SRC__='cdn';" onerror="window.__ADSGRAM_SDK_STATE__='error';window.__loadAdsgramFallback();"></script>
+<script>
+  window.addEventListener('DOMContentLoaded', function () {
+    window.__initTelegramWebApp__();
+  });
+</script>
+<link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+<header class="top"><div class="bar">
+  <a class="brand" href="#/">
+    <img src="/logos/leagues/rpl-brand.svg" alt="РПЛ" class="brand-icon" decoding="async" style="width:24px;height:24px;object-fit:contain" onerror="this.onerror=null;this.src='data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2713%27 fill=%27%231b5c3f%27 stroke=%27%23f0c419%27 stroke-width=%272.5%27/%3E%3Ctext x=%2716%27 y=%2720%27 text-anchor=%27middle%27 font-family=%27sans-serif%27 font-weight=%27800%27 font-size=%279%27 fill=%27%23fff%27%3E%D0%A0%D0%9F%D0%9B%3C/text%3E%3C/svg%3E'"/>
+    <span>VRPL</span>
+  </a>
+  <nav id="nav" aria-label="Основное меню"></nav>
+  <div class="who" id="who"></div>
+</div></header>
+<main id="app"><div class="empty">Загрузка симулятора…</div></main>
+<script>
+(function () {
+  var resetting = false;
+  var fallbackShown = false;
+
+  async function clearAllCachesAndReload() {
+    if (resetting) return;
+    resetting = true;
+    var verEl = document.getElementById('app-ver-tag');
+    if (verEl) {
+      try { verEl.textContent = 'Сброс кэша…'; verEl.style.opacity = '0.75'; } catch (e) {}
+    }
+    try { localStorage.clear(); } catch (e) {}
+    try { sessionStorage.clear(); } catch (e) {}
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        var regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all((regs || []).map(function (r) { return r.unregister().catch(function () {}); }));
+      }
+    } catch (e) {}
+    try {
+      if (window.caches && caches.keys) {
+        var keys = await caches.keys();
+        await Promise.all((keys || []).map(function (k) { return caches.delete(k).catch(function () {}); }));
+      }
+    } catch (e) {}
+    try {
+      if (window.indexedDB && typeof indexedDB.databases === 'function') {
+        var dbs = await indexedDB.databases();
+        await Promise.all((dbs || []).map(function (d) {
+          return new Promise(function (resolve) {
+            if (!d || !d.name) return resolve();
+            try {
+              var req = indexedDB.deleteDatabase(d.name);
+              req.onsuccess = req.onerror = req.onblocked = function () { resolve(); };
+              setTimeout(resolve, 400);
+            } catch (e) { resolve(); }
+          });
+        }));
+      }
+    } catch (e) {}
+    try {
+      if (typeof window.toast === 'function') {
+        window.toast('Локальное хранилище и кэш очищены. Перезагрузка…');
+      }
+    } catch (e) {}
+    setTimeout(function () {
+      window.__RPL_HARD_RELOAD__();
+    }, 180);
+  }
+
+  window.__RPL_HARD_RELOAD__ = function () {
+    try {
+      var url = new URL(window.location.href);
+      url.searchParams.set('_cb', String(Date.now()));
+      window.location.replace(url.toString());
+    } catch (e) {
+      try { window.location.reload(); } catch (e2) {}
+    }
+  };
+  window.__RPL_CLEAR_AND_RELOAD__ = clearAllCachesAndReload;
+
+  window.__RPL_LAST_BOOT_ERR__ = null;
+  function getAppVer() {
+    try {
+      var el = document.getElementById('app-ver-tag');
+      return (el && (el.getAttribute('title') || el.textContent || '')).trim() || 'unknown';
+    } catch (e) { return 'unknown'; }
+  }
+  function getRetryCount() {
+    try { return Number(sessionStorage.getItem('rpl_boot_retries') || '0') || 0; } catch (e) { return 0; }
+  }
+  function bumpRetryCount() {
+    try { sessionStorage.setItem('rpl_boot_retries', String(getRetryCount() + 1)); } catch (e) {}
+  }
+  function escHtml(s) {
+    return String(s || '').replace(/[<>&"]/g, function (ch) {
+      return ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '&' ? '&amp;' : '&quot;';
+    });
+  }
+
+  var sentPreBootErr = {};
+  function sendBootErrorBeacon(payload) {
+    try {
+      var fp = String(payload.type || '') + '|' + String(payload.code || '') + '|' + String(payload.message || '').slice(0, 50);
+      if (sentPreBootErr[fp]) return;
+      sentPreBootErr[fp] = 1;
+      var tgU = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initDataUnsafe && window.Telegram.WebApp.initDataUnsafe.user;
+      var body = JSON.stringify({
+        type: payload.type || 'boot_watchdog',
+        code: payload.code || 'BOOT_ERR',
+        message: String(payload.message || '').slice(0, 260),
+        detail: String(payload.detail || '').slice(0, 180),
+        page: String(window.location.hash || '#/').slice(0, 80),
+        version: getAppVer(),
+        online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+        tgId: tgU && tgU.id ? String(tgU.id) : ''
+      });
+      if (navigator && typeof navigator.sendBeacon === 'function') {
+        navigator.sendBeacon('/api/client-error', new Blob([body], { type: 'text/plain;charset=UTF-8' }));
+      } else if (typeof fetch === 'function') {
+        fetch('/api/client-error', { method: 'POST', headers: { 'content-type': 'application/json' }, body: body, keepalive: true }).catch(function () {});
+      }
+    } catch (e) {}
+  }
+
+  function showBootRecovery(reasonText, opts) {
+    var o = opts || {};
+    var isPreview = !!o.preview;
+    var isForce = !!o.force;
+    if (!isPreview && !isForce && (window.__RPL_BOOTED__ || fallbackShown)) return;
+    var app = document.getElementById('app');
+    if (!app) return;
+    if (!isPreview) fallbackShown = true;
+
+    var lastErr = window.__RPL_LAST_BOOT_ERR__ || {};
+    var errCode = String(o.code || lastErr.code || 'TIMEOUT').slice(0, 32);
+    var reason = String(reasonText || lastErr.message || 'Превышено время ожидания ответа от сервера (30 сек.)').slice(0, 220);
+    var detail = String(o.detail || lastErr.detail || '').slice(0, 180);
+    var ver = String(o.version || getAppVer()).slice(0, 24);
+    var retries = isPreview ? 0 : getRetryCount();
+    var isOnline = (typeof navigator !== 'undefined' && navigator.onLine === false) ? 'Нет сети' : 'Онлайн';
+    if (!isPreview) {
+      sendBootErrorBeacon({
+        type: (errCode === 'SCRIPT_LOAD' || errCode === 'MODULE_LOAD') ? 'module_load' : 'boot_watchdog',
+        code: errCode,
+        message: reason,
+        detail: detail
+      });
+    }
+
+    app.innerHTML =
+      '<div class="panel" style="max-width:460px;margin:20px auto;text-align:center;padding:22px 16px">' +
+        '<div style="font-size:28px;margin-bottom:8px">📡</div>' +
+        '<h2 style="margin:0 0 8px;font-size:18px;color:var(--deep)">Не удаётся загрузить симулятор</h2>' +
+        '<p class="muted small" style="margin:0 0 12px;line-height:1.45">' +
+          'Загрузка заняла слишком много времени или произошёл сбой соединения.' +
+        '</p>' +
+        '<div style="text-align:left;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.45;margin-bottom:12px;color:#7f1d1d">' +
+          '<div><b>Ошибка:</b> <span style="font-family:monospace;font-weight:700">' + escHtml(errCode) + '</span>' + (retries > 0 ? ' · попытка №' + (retries + 1) : '') + '</div>' +
+          '<div style="margin-top:3px;overflow-wrap:anywhere">' + escHtml(reason) + '</div>' +
+          (detail ? '<div style="margin-top:3px;font-size:11.5px;color:#991b1b;overflow-wrap:anywhere">' + escHtml(detail) + '</div>' : '') +
+        '</div>' +
+        '<div style="text-align:left;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.45;margin-bottom:14px">' +
+          '<b>Что помогает чаще всего:</b><br>' +
+          '• Выключите <b>VPN</b> или смените регион / сервер VPN<br>' +
+          '• Переключитесь между мобильной сетью и Wi-Fi<br>' +
+          '• Нажмите «Сбросить кэш», если открываете из Telegram' +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px">' +
+          '<button type="button" class="btn" id="boot_wd_retry" style="width:100%">🔄 Повторить загрузку</button>' +
+          '<button type="button" class="btn alt" id="boot_wd_clear" style="width:100%">🧹 Сбросить кэш и войти заново</button>' +
+        '</div>' +
+        '<div class="muted" style="margin-top:12px;font-size:11.5px;line-height:1.4">' +
+          'Версия приложения: <b style="color:var(--deep)">' + escHtml(ver) + '</b> · Сеть: ' + escHtml(isOnline) +
+        '</div>' +
+        (isPreview ? '<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><button type="button" class="btn alt sm" id="boot_wd_exit_preview" style="width:100%">← Закрыть предпросмотр и вернуться на сайт</button></div>' : '') +
+      '</div>';
+    var bRetry = document.getElementById('boot_wd_retry');
+    var bClear = document.getElementById('boot_wd_clear');
+    var bExit = document.getElementById('boot_wd_exit_preview');
+    if (bRetry) bRetry.onclick = function () {
+      if (isPreview) {
+        try {
+          var u = new URL(window.location.href);
+          u.searchParams.delete('preview_recovery');
+          u.hash = '#/';
+          window.location.replace(u.toString());
+          return;
+        } catch (e) {}
+      }
+      bumpRetryCount();
+      window.__RPL_HARD_RELOAD__();
+    };
+    if (bClear) bClear.onclick = function () {
+      try { sessionStorage.removeItem('rpl_boot_retries'); } catch (e) {}
+      clearAllCachesAndReload();
+    };
+    if (bExit) bExit.onclick = function () {
+      try {
+        var u = new URL(window.location.href);
+        if (u.searchParams.has('preview_recovery')) {
+          u.searchParams.delete('preview_recovery');
+          u.hash = '#/';
+          window.location.replace(u.toString());
+          return;
+        }
+      } catch (e) {}
+      window.location.hash = '#/';
+    };
+  }
+  window.__RPL_SHOW_BOOT_RECOVERY__ = showBootRecovery;
+
+  var wantsPreview = false;
+  try {
+    wantsPreview = /[?&]preview_recovery=1\b/.test(window.location.search || '');
+  } catch (e) {}
+
+  if (wantsPreview) {
+    showBootRecovery('Превышено время ожидания ответа от сервера (30 сек.).', { code: 'TIMEOUT', preview: true });
+  } else {
+    window.__RPL_BOOT_WATCHDOG__ = setTimeout(function () {
+      if (!window.__RPL_BOOTED__) {
+        var off = (typeof navigator !== 'undefined' && navigator.onLine === false);
+        var last = window.__RPL_LAST_BOOT_ERR__;
+        if (last && last.code) {
+          showBootRecovery(last.message, { code: last.code, detail: last.detail });
+        } else if (off) {
+          showBootRecovery('Нет подключения к интернету на устройстве.', { code: 'OFFLINE' });
+        } else {
+          showBootRecovery('Сервер не ответил за 30 секунд (возможно, мешает VPN или слабая сеть).', { code: 'TIMEOUT' });
+        }
+      }
+    }, 30000);
+  }
+
+  window.addEventListener('error', function (ev) {
+    if (window.__RPL_BOOTED__) return;
+    var tgt = ev && ev.target;
+    if (tgt && tgt.tagName === 'SCRIPT' && tgt.src) {
+      var file = String(tgt.src).split('/').pop().split('?')[0] || 'script';
+      if (tgt.src.indexOf('app_client') !== -1) {
+        window.__RPL_LAST_BOOT_ERR__ = {
+          code: 'SCRIPT_LOAD',
+          message: 'Не загрузился основной файл приложения (' + file + ').',
+          detail: 'Проверьте интернет/VPN или сбросьте кэш Telegram.'
+        };
+        showBootRecovery(window.__RPL_LAST_BOOT_ERR__.message, window.__RPL_LAST_BOOT_ERR__);
+      } else if (tgt.src.indexOf('telegram-web-app') === -1 && tgt.src.indexOf('adsgram') === -1) {
+        window.__RPL_LAST_BOOT_ERR__ = {
+          code: 'MODULE_LOAD',
+          message: 'Не загрузился модуль интерфейса (' + file + ').',
+          detail: ''
+        };
+      }
+      return;
+    }
+    if (ev && ev.message) {
+      window.__RPL_LAST_BOOT_ERR__ = {
+        code: 'JS_ERROR',
+        message: 'Ошибка запуска: ' + String(ev.message).slice(0, 140),
+        detail: ev.filename ? (String(ev.filename).split('/').pop().split('?')[0] + (ev.lineno ? ':' + ev.lineno : '')) : ''
+      };
+    }
+  }, true);
+
+  window.addEventListener('unhandledrejection', function (ev) {
+    if (window.__RPL_BOOTED__) return;
+    var r = ev && ev.reason;
+    var msg = r ? String(r.message || r).slice(0, 160) : '';
+    if (msg && !window.__RPL_LAST_BOOT_ERR__) {
+      window.__RPL_LAST_BOOT_ERR__ = {
+        code: (r && r.code) ? String(r.code) : 'PROMISE_ERR',
+        message: msg,
+        detail: ''
+      };
+    }
+  });
+})();
+</script>
+
+<script type="module" src="/src/app_client.ts"></script>
+<script type="module" src="/src/ads_predictions_client.ts"></script>
+<script type="module" src="/src/stability_client.ts"></script>
+<datalist id="nat_list"><option value="Россия"><option value="Беларусь"><option value="Казахстан"><option value="Армения"><option value="Киргизия"><option value="Украина"><option value="Грузия"><option value="Азербайджан"><option value="Узбекистан"><option value="Таджикистан"><option value="Молдова"><option value="Сербия"><option value="Хорватия"><option value="Черногория"><option value="Босния и Герцеговина"><option value="Словения"><option value="Болгария"><option value="Румыния"><option value="Польша"><option value="Чехия"><option value="Словакия"><option value="Венгрия"><option value="Греция"><option value="Турция"><option value="Германия"><option value="Франция"><option value="Испания"><option value="Португалия"><option value="Италия"><option value="Англия"><option value="Нидерланды"><option value="Бельгия"><option value="Швейцария"><option value="Австрия"><option value="Дания"><option value="Швеция"><option value="Норвегия"><option value="Финляндия"><option value="Бразилия"><option value="Аргентина"><option value="Колумбия"><option value="Уругвай"><option value="Эквадор"><option value="Чили"><option value="Парагвай"><option value="Венесуэла"><option value="Мексика"><option value="США"><option value="Нигерия"><option value="Гана"><option value="Камерун"><option value="Сенегал"><option value="Кот-д’Ивуар"><option value="Мали"><option value="Марокко"><option value="Алжир"><option value="Египет"><option value="Япония"><option value="Китай"><option value="КНДР"><option value="Южная Корея"><option value="Индия"><option value="Бахрейн"><option value="Бангладеш"><option value="Бруней"><option value="Камбоджа"><option value="Иран"><option value="Ирак"><option value="Австралия"></datalist>
+<datalist id="nat_opp_main_list"><option value="Россия U21"><option value="Беларусь"><option value="Казахстан"><option value="Армения"><option value="Киргизия"><option value="Грузия"><option value="Азербайджан"><option value="Узбекистан"><option value="Таджикистан"><option value="Молдова"><option value="Сербия"><option value="Хорватия"><option value="Черногория"><option value="Босния и Герцеговина"><option value="Словения"><option value="Болгария"><option value="Румыния"><option value="Польша"><option value="Чехия"><option value="Словакия"><option value="Венгрия"><option value="Греция"><option value="Турция"><option value="Германия"><option value="Франция"><option value="Испания"><option value="Португалия"><option value="Италия"><option value="Англия"><option value="Нидерланды"><option value="Бельгия"><option value="Швейцария"><option value="Австрия"><option value="Дания"><option value="Швеция"><option value="Норвегия"><option value="Финляндия"><option value="Бразилия"><option value="Аргентина"><option value="Колумбия"><option value="Уругвай"><option value="Эквадор"><option value="Чили"><option value="Парагвай"><option value="Венесуэла"><option value="Мексика"><option value="США"><option value="Нигерия"><option value="Гана"><option value="Камерун"><option value="Сенегал"><option value="Кот-д’Ивуар"><option value="Мали"><option value="Марокко"><option value="Алжир"><option value="Египет"><option value="Япония"><option value="Китай"><option value="КНДР"><option value="Южная Корея"><option value="Индия"><option value="Бахрейн"><option value="Бангладеш"><option value="Бруней"><option value="Камбоджа"><option value="Иран"><option value="Ирак"><option value="Австралия"></datalist>
+<datalist id="nat_opp_u21_list"><option value="Россия"><option value="Беларусь U21"><option value="Сербия U21"><option value="Казахстан U21"><option value="Узбекистан U21"><option value="Армения U21"><option value="Азербайджан U21"><option value="Киргизия U21"><option value="Япония U21"><option value="Китай U21"><option value="КНДР U21"><option value="Индия U21"><option value="Бахрейн U21"><option value="Бангладеш U21"><option value="Бруней U21"><option value="Камбоджа U21"><option value="Турция U21"><option value="Бразилия U21"><option value="Аргентина U21"><option value="Беларусь"><option value="Казахстан"><option value="Армения"><option value="Киргизия"><option value="Грузия"><option value="Азербайджан"><option value="Узбекистан"><option value="Таджикистан"><option value="Молдова"><option value="Сербия"><option value="Хорватия"><option value="Черногория"><option value="Босния и Герцеговина"><option value="Словения"><option value="Болгария"><option value="Румыния"><option value="Польша"><option value="Чехия"><option value="Словакия"><option value="Венгрия"><option value="Греция"><option value="Турция"><option value="Бразилия"><option value="Аргентина"><option value="Япония"><option value="Китай"><option value="КНДР"><option value="Индия"><option value="Бахрейн"><option value="Бангладеш"><option value="Бруней"><option value="Камбоджа"><option value="Иран"><option value="Египет"></datalist>
+<div id="app-ver-tag" title="v1.0.1">v1.0.1</div>
+<script>
+(function () {
+  var el = document.getElementById('app-ver-tag');
+  if (!el) return;
+  var lastTapAt = 0;
+  var lastX = 0;
+  var lastY = 0;
+  el.addEventListener('dblclick', function (ev) {
+    ev.preventDefault();
+    if (typeof window.__RPL_CLEAR_AND_RELOAD__ === 'function') window.__RPL_CLEAR_AND_RELOAD__();
+  });
+  el.addEventListener('touchend', function (ev) {
+    var t = ev.changedTouches && ev.changedTouches[0];
+    var now = Date.now();
+    var x = t ? t.clientX : 0;
+    var y = t ? t.clientY : 0;
+    if (lastTapAt && (now - lastTapAt) < 420 && Math.abs(x - lastX) < 32 && Math.abs(y - lastY) < 32) {
+      lastTapAt = 0;
+      ev.preventDefault();
+      if (typeof window.__RPL_CLEAR_AND_RELOAD__ === 'function') window.__RPL_CLEAR_AND_RELOAD__();
+      return;
+    }
+    lastTapAt = now;
+    lastX = x;
+    lastY = y;
+  }, { passive: false });
+})();
+</script>
+<footer class="site-seo-footer" aria-label="Справочные разделы сайта">
+  <div class="site-seo-footer-in">
+    <nav class="site-seo-footer-nav" aria-label="Информационные страницы">
+      <a href="/telegram-football">В Telegram</a>
+      <a href="/leagues">Турниры</a>
+      <a href="/clubs">Клубы</a>
+      <a href="/stadiums">Стадионы</a>
+      <a href="/predictions">Прогнозы</a>
+      <a href="/compare">Сравнение</a>
+      <a href="/guide">Гайд</a>
+      <a href="/faq">FAQ</a>
+      <a href="/promo">Промо</a>
+      <a href="/about">О проекте</a>
+      <a href="/sitemap.xml">Sitemap</a>
+      <a href="/llms.txt">llms.txt</a>
+      <a href="/rss.xml">RSS</a>
+    </nav>
+    <div class="site-seo-footer-meta">
+      <a href="https://t.me/RPLVIRT_bot" target="_blank" rel="noopener noreferrer">@RPLVIRT_bot</a>
+      <span aria-hidden="true">·</span>
+      <a href="https://t.me/matchsmotr" target="_blank" rel="noopener noreferrer">@matchsmotr</a>
+      <span aria-hidden="true">·</span>
+      <span>VRPL</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

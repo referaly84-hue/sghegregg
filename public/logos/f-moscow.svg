@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#dc2626"/>
+      <stop offset="100%" stop-color="#991b1b"/>
+    </linearGradient>
+  </defs>
+  <circle cx="100" cy="100" r="88" fill="url(#g)" stroke="#ffffff" stroke-width="8"/>
+       <circle cx="100" cy="100" r="76" fill="none" stroke="#fecaca" stroke-width="2" opacity="0.55"/>
+  <circle cx="100" cy="100" r="68" fill="none" stroke="#ffffff" stroke-width="2" stroke-dasharray="6 5" opacity="0.55"/>
+  <text x="100" y="108" text-anchor="middle" font-family="Liberation Sans, Arial, sans-serif" font-weight="900" font-size="70" fill="#ffffff" letter-spacing="1">Ф</text>
+  <text x="100" y="142" text-anchor="middle" font-family="Liberation Sans, Arial, sans-serif" font-weight="800" font-size="18" fill="#fecaca" letter-spacing="2">МОСКВА</text>
+</svg>

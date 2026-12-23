@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#18181b"/>
+      <stop offset="100%" stop-color="#7f1d1d"/>
+    </linearGradient>
+  </defs>
+  <path d="M100 12 L178 36 V98 C178 148 142 178 100 190 C58 178 22 148 22 98 V36 Z" fill="url(#g)" stroke="#f87171" stroke-width="7" stroke-linejoin="round"/>
+       <path d="M100 22 L168 43 V97 C168 140 137 167 100 178 C63 167 32 140 32 97 V43 Z" fill="none" stroke="#fca5a5" stroke-width="2.2" opacity="0.6"/>
+  <rect x="64" y="42" width="72" height="6" rx="3" fill="#ef4444"/>
+  <text x="100" y="108" text-anchor="middle" font-family="Liberation Sans, Arial, sans-serif" font-weight="900" font-size="70" fill="#ffffff" letter-spacing="1">ПП</text>
+  <text x="100" y="142" text-anchor="middle" font-family="Liberation Sans, Arial, sans-serif" font-weight="800" font-size="18" fill="#fca5a5" letter-spacing="2">ФК ПП</text>
+</svg>

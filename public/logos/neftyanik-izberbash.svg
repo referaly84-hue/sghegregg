@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090d16"/>
+      <stop offset="100%" stop-color="#064e3b"/>
+    </linearGradient>
+  </defs>
+  <path d="M100 12 L178 36 V98 C178 148 142 178 100 190 C58 178 22 148 22 98 V36 Z" fill="url(#g)" stroke="#fbbf24" stroke-width="7" stroke-linejoin="round"/>
+       <path d="M100 22 L168 43 V97 C168 140 137 167 100 178 C63 167 32 140 32 97 V43 Z" fill="none" stroke="#34d399" stroke-width="2.2" opacity="0.6"/>
+  <path d="M100 32 C112 48 118 57 118 66 A18 18 0 0 1 82 66 C82 57 88 48 100 32 Z" fill="#fbbf24" opacity="0.9"/>
+  <text x="100" y="108" text-anchor="middle" font-family="Liberation Sans, Arial, sans-serif" font-weight="900" font-size="70" fill="#ffffff" letter-spacing="1">Н</text>
+  <text x="100" y="142" text-anchor="middle" font-family="Liberation Sans, Arial, sans-serif" font-weight="800" font-size="18" fill="#34d399" letter-spacing="2">ИЗБЕРБАШ</text>
+</svg>
