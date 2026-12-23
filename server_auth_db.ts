@@ -34,7 +34,10 @@ export function registerAuthDbModule(app: Express, __srvCtx: any) {
     md5: { enumerable: true, configurable: true, get: () => md5 },
     normalizeDbUrlValue: { enumerable: true, configurable: true, get: () => normalizeDbUrlValue },
     pgActive: { enumerable: true, configurable: true, get: () => pgActive, set: (v: any) => { pgActive = v; } },
+    pgAcquireSingleInstanceLock: { enumerable: true, configurable: true, get: () => pgAcquireSingleInstanceLock },
+    pgHasInstanceLock: { enumerable: true, configurable: true, get: () => () => !!instanceLockClient },
     pgFlushTargets: { enumerable: true, configurable: true, get: () => pgFlushTargets },
+    pgClose: { enumerable: true, configurable: true, get: () => pgClose },
     pgGetTableVersions: { enumerable: true, configurable: true, get: () => pgGetTableVersions },
     pgRequired: { enumerable: true, configurable: true, get: () => pgRequired, set: (v: any) => { pgRequired = v; } },
     rollbackTargetsFromLastSynced: { enumerable: true, configurable: true, get: () => rollbackTargetsFromLastSynced },
@@ -305,7 +308,111 @@ async function createSchema() {
     c.release();
   }
 }
+var SINGLE_INSTANCE_LOCK_KEY = 7788002;
+var instanceLockClient: any = null;
+var instanceLockTimer: any = null;
+var instanceLockClosing = false;
+
+async function releaseSingleInstanceLock() {
+  if (instanceLockTimer) {
+    clearTimeout(instanceLockTimer);
+    instanceLockTimer = null;
+  }
+  const c = instanceLockClient;
+  instanceLockClient = null;
+  if (!c) return;
+  try {
+    await c.query(
+      `DELETE FROM meta WHERE key = 'active_instance' AND value->>'instanceId' = $1`,
+      [INSTANCE_ID]
+    ).catch(() => {});
+  } catch {}
+  try {
+    await c.query("SELECT pg_advisory_unlock($1)", [SINGLE_INSTANCE_LOCK_KEY]);
+  } catch {}
+  try {
+    c.release();
+  } catch {}
+}
+
+function scheduleInstanceLockReacquire() {
+  if (instanceLockClosing || instanceLockTimer || !pool || !pgActive) return;
+  instanceLockTimer = setTimeout(async () => {
+    instanceLockTimer = null;
+    if (instanceLockClosing || instanceLockClient || !pool || !pgActive) return;
+    try {
+      await pgAcquireSingleInstanceLock(2000);
+      console.log(`PostgreSQL: эксклюзивная блокировка инстанса ${INSTANCE_ID} восстановлена.`);
+    } catch (e: any) {
+      console.error("PostgreSQL: не удалось восстановить блокировку единственного инстанса:", e?.message || e);
+      scheduleInstanceLockReacquire();
+    }
+  }, 3000);
+  if (typeof instanceLockTimer.unref === "function") instanceLockTimer.unref();
+}
+
+async function pgAcquireSingleInstanceLock(waitMs = 12000) {
+  if (!pool) throw new Error("PostgreSQL pool не инициализирован");
+  if (instanceLockClient) return true;
+  const deadline = Date.now() + Math.max(0, Number(waitMs) || 0);
+  let lastOwner = "";
+  while (true) {
+    let c: any = null;
+    try {
+      c = await pool.connect();
+      const r = await c.query("SELECT pg_try_advisory_lock($1) AS ok", [SINGLE_INSTANCE_LOCK_KEY]);
+      if (r.rows?.[0]?.ok) {
+        const metaPayload = JSON.stringify({
+          instanceId: INSTANCE_ID,
+          pid: process.pid,
+          startedAt: new Date().toISOString()
+        });
+        await c.query(
+          `INSERT INTO meta (key, value) VALUES ('active_instance', $1::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+          [metaPayload]
+        ).catch(() => {});
+        const onDrop = (err?: any) => {
+          if (instanceLockClient !== c) return;
+          instanceLockClient = null;
+          if (!instanceLockClosing) {
+            console.warn("PostgreSQL: соединение блокировки единственного инстанса прервано:", err?.message || "end");
+            scheduleInstanceLockReacquire();
+          }
+        };
+        c.on?.("error", onDrop);
+        c.on?.("end", onDrop);
+        instanceLockClient = c;
+        return true;
+      }
+      try {
+        const ownerRes = await c.query(`SELECT value FROM meta WHERE key = 'active_instance'`);
+        const ov = ownerRes.rows?.[0]?.value;
+        if (ov && typeof ov === "object") {
+          lastOwner = `${ov.instanceId || "unknown"} (pid ${ov.pid || "?"}, с ${ov.startedAt || "?"})`;
+        }
+      } catch {}
+      c.release();
+      c = null;
+    } catch (e) {
+      if (c) {
+        try { c.release(true); } catch {}
+      }
+      throw e;
+    }
+    if (Date.now() >= deadline) {
+      const who = lastOwner ? ` Активный инстанс: ${lastOwner}.` : "";
+      const err: any = new Error(
+        `Обнаружена другая работающая копия сервера для этой базы PostgreSQL.${who} Запуск второй копии заблокирован, чтобы исключить рассинхрон данных.`
+      );
+      err.code = "SINGLE_INSTANCE_LOCK_HELD";
+      throw err;
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
 async function pgClose() {
+  instanceLockClosing = true;
   if (__srvCtx.stateTimer) {
     clearTimeout(__srvCtx.stateTimer);
     __srvCtx.stateTimer = null;
@@ -330,6 +437,7 @@ async function pgClose() {
   fullScanPending = false;
   __srvCtx.syncedCodes.admin = void 0;
   __srvCtx.syncedCodes.clubs.clear();
+  await releaseSingleInstanceLock();
   if (pool) {
     try { await pool.end(); } catch {}
     pool = null;
@@ -337,6 +445,7 @@ async function pgClose() {
   pgActive = false;
   __srvCtx.PG_STATE = null;
   __srvCtx.pgCodes = null;
+  instanceLockClosing = false;
 }
 async function pgInit() {
   const cfg = connConfig();
@@ -345,14 +454,17 @@ async function pgInit() {
     return false;
   }
   if (pool) await pgClose();
+  instanceLockClosing = false;
   pool = new __srvCtx.pg.Pool(cfg);
   pool.on("error", (e) => console.error("PostgreSQL (\u043F\u0443\u043B):", e.message));
   try {
     await q("SELECT 1");
     await createSchema();
+    await pgAcquireSingleInstanceLock(12000);
     pgActive = true;
     return true;
   } catch (e) {
+    await releaseSingleInstanceLock();
     try { await pool.end(); } catch {}
     pool = null;
     pgActive = false;
@@ -2675,6 +2787,7 @@ async function initOrReloadDatabaseStorage(opts: { isBoot?: boolean; preserveTok
         } catch (e: any) {
           pgLastError = sanitizePgError(e, currentUrl);
           await pgClose();
+          if (e?.code === "SINGLE_INSTANCE_LOCK_HELD") break;
         }
       }
       if (!connected) {

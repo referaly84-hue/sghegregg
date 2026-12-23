@@ -1254,6 +1254,9 @@ var shutdown = async () => {
   stopBackgroundWorkers();
   if (__srvCtx.pgActive) {
     await Promise.race([__srvCtx.pgFlush(() => db), new Promise((r) => setTimeout(r, 8e3))]);
+    if (typeof __srvCtx.pgClose === "function") {
+      await Promise.race([__srvCtx.pgClose().catch(() => {}), new Promise((r) => setTimeout(r, 2e3))]);
+    }
   } else {
     __srvCtx.saveNow(true);
   }

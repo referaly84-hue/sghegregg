@@ -449,6 +449,80 @@ describe("PostgreSQL pool config & incremental syncState", () => {
     assert.equal(versions.fixtures, 1);
     assert.equal(versions.settings, 1);
   });
+
+  it("single-instance advisory lock blocks duplicate server copy and releases on pgClose", async () => {
+    const { srv: srvA } = makeHarness();
+    const { srv: srvB } = makeHarness();
+    let lockHeldBy: string | null = null;
+    const sharedMeta = new Map<string, any>();
+
+    function makeLockPool(tag: string) {
+      return {
+        async query() { return { rowCount: 0, rows: [] }; },
+        async connect() {
+          let holdsLock = false;
+          return {
+            on() {},
+            async query(sqlRaw: string, params: any[] = []) {
+              const sql = sqlRaw.replace(/\s+/g, " ").trim();
+              if (/^SELECT pg_try_advisory_lock\(\$1\)/i.test(sql)) {
+                if (!lockHeldBy || lockHeldBy === tag) {
+                  lockHeldBy = tag;
+                  holdsLock = true;
+                  return { rowCount: 1, rows: [{ ok: true }] };
+                }
+                return { rowCount: 1, rows: [{ ok: false }] };
+              }
+              if (/^SELECT pg_advisory_unlock\(\$1\)/i.test(sql)) {
+                if (holdsLock && lockHeldBy === tag) {
+                  lockHeldBy = null;
+                  holdsLock = false;
+                }
+                return { rowCount: 1, rows: [{ ok: true }] };
+              }
+              if (/^INSERT INTO meta \(key, value\) VALUES \('active_instance'/i.test(sql)) {
+                sharedMeta.set("active_instance", JSON.parse(String(params[0])));
+                return { rowCount: 1, rows: [] };
+              }
+              if (/^SELECT value FROM meta WHERE key = 'active_instance'/i.test(sql)) {
+                return sharedMeta.has("active_instance")
+                  ? { rowCount: 1, rows: [{ value: sharedMeta.get("active_instance") }] }
+                  : { rowCount: 0, rows: [] };
+              }
+              if (/^DELETE FROM meta WHERE key = 'active_instance'/i.test(sql)) {
+                const cur = sharedMeta.get("active_instance");
+                if (cur && cur.instanceId === params[0]) sharedMeta.delete("active_instance");
+                return { rowCount: 1, rows: [] };
+              }
+              return { rowCount: 0, rows: [] };
+            },
+            release() {},
+          };
+        },
+        on() {},
+        async end() {},
+      };
+    }
+
+    srvA.pool = makeLockPool("A");
+    srvB.pool = makeLockPool("B");
+
+    assert.equal(await srvA.pgAcquireSingleInstanceLock(0), true);
+    assert.equal(srvA.pgHasInstanceLock(), true);
+
+    await assert.rejects(
+      () => srvB.pgAcquireSingleInstanceLock(0),
+      (err: any) => err?.code === "SINGLE_INSTANCE_LOCK_HELD" && /Обнаружена другая работающая копия сервера/.test(err.message)
+    );
+    assert.equal(srvB.pgHasInstanceLock(), false);
+
+    // After instance A closes, instance B can acquire cleanly
+    await srvA.pgClose();
+    assert.equal(srvA.pgHasInstanceLock(), false);
+    assert.equal(await srvB.pgAcquireSingleInstanceLock(0), true);
+    assert.equal(srvB.pgHasInstanceLock(), true);
+    await srvB.pgClose();
+  });
 });
 
 describe("ensureMatches deduplication, batch chunking & LRU cache", () => {
