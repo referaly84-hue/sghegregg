@@ -2273,13 +2273,13 @@ __srvCtx.app.post("/api/admin/schedule/delete", __srvCtx.admin, async (req, res)
   const deletedCount = beforeCount - (__srvCtx.db.fixtures || []).length;
   __srvCtx.mcache.clear();
   __srvCtx.pgDeleteAllMatches();
-  try {
-    const files = __srvCtx.fs3.readdirSync(__srvCtx.MDIR);
-    for (const file of files) {
-      if (file.endsWith(".json")) __srvCtx.fs3.unlinkSync(__srvCtx.path3.join(__srvCtx.MDIR, file));
-    }
-  } catch {
-  }
+  __srvCtx.fs3.promises.readdir(__srvCtx.MDIR)
+    .then((files: string[]) => Promise.all(
+      files.filter((file) => file.endsWith(".json")).map((file) =>
+        __srvCtx.fs3.promises.unlink(__srvCtx.path3.join(__srvCtx.MDIR, file)).catch(() => {})
+      )
+    ))
+    .catch(() => {});
   __srvCtx.invalidateAgg();
   __srvCtx.saveNow(false, ["settings", "fixtures"]);
   res.json({ ok: 1, season: targetSeason, deletedCount, remainingFixtures: __srvCtx.db.fixtures.length });

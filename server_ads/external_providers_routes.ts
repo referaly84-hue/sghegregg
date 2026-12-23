@@ -439,7 +439,7 @@ function creditLinkniSession(
       eur: LINKNI_SPONSOR_REWARD_EUR,
     });
 
-    ctx.save();
+    ctx.save(["teams", "budgetHistory", "sponsorCycles", "linkniClaimedRefs", "adStats"]);
     return {
       ok: true,
       placement: 'sponsors',
@@ -492,7 +492,7 @@ function creditLinkniSession(
     coins: LINKNI_PREDICTIONS_REWARD_COINS,
   });
 
-  ctx.save();
+  ctx.save(["predictionWallets", "linkniClaimedRefs", "adStats"]);
   return {
     ok: true,
     placement: 'predictions',
@@ -640,7 +640,7 @@ export function registerExternalProvidersRoutes(app: Express, ctx: AdServerConte
       if (chkRes.data?.skip === true) {
         const expiresAt = grantFlyeroPass(db, passKey, tgIdStr, cfg.intervalHours, now);
         dbStat.lastAt = now;
-        if (expiresAt) ctx.save();
+        if (expiresAt) ctx.save(["flyeroPasses", "adStats"]);
         return res.json({
           ok: 1,
           configured: true,
@@ -736,7 +736,7 @@ export function registerExternalProvidersRoutes(app: Express, ctx: AdServerConte
     if (!incomplete.length) {
       const expiresAt = grantFlyeroPass(db, passKey, tgIdStr, cfg.intervalHours, now);
       dbStat.lastAt = now;
-      if (expiresAt) ctx.save();
+      if (expiresAt) ctx.save(["flyeroPasses", "adStats"]);
       return res.json({
         ok: 1,
         configured: true,
@@ -829,7 +829,7 @@ export function registerExternalProvidersRoutes(app: Express, ctx: AdServerConte
         const expiresAt = grantFlyeroPass(db, passKey, tgIdStr, cfg.intervalHours, now);
         dbStat.completed = Number(dbStat.completed || 0) + 1;
         dbStat.lastAt = now;
-        ctx.save();
+        ctx.save(["flyeroPasses", "adStats"]);
         return res.json({
           ok: 1,
           passed: true,
@@ -858,7 +858,7 @@ export function registerExternalProvidersRoutes(app: Express, ctx: AdServerConte
           tgId: tgIdStr,
           detail: `Пользователь прошёл обязательную подписку Flyer (перерыв ${cfg.intervalHours} ч.)`,
         });
-        ctx.save();
+        ctx.save(["flyeroPasses", "adStats"]);
         return res.json({
           ok: 1,
           passed: true,
@@ -965,7 +965,7 @@ export function registerExternalProvidersRoutes(app: Express, ctx: AdServerConte
         tgId: tgIdStr,
         detail: `Пользователь прошёл обязательную 1 подписку Flyer при запуске (перерыв ${cfg.intervalHours} ч.)`,
       });
-      ctx.save();
+      ctx.save(["flyeroPasses", "adStats"]);
       return res.json({
         ok: 1,
         passed: true,
@@ -1049,7 +1049,7 @@ export function registerExternalProvidersRoutes(app: Express, ctx: AdServerConte
   app.post('/api/admin/ads/flyero/reset-passes', ctx.admin, (_req: any, res) => {
     const db = ctx.getDb();
     db.flyeroPasses = {};
-    ctx.save();
+    ctx.save("flyeroPasses");
     res.json({ ok: 1, message: 'Кэш перерывов Flyer сброшен — все пользователи пройдут проверку при следующем входе.' });
   });
 
@@ -1108,7 +1108,7 @@ export function registerExternalProvidersRoutes(app: Express, ctx: AdServerConte
         tgId: uid,
         detail: `Flyer webhook sub_completed: подписка подтверждена (перерыв ${cfg.intervalHours} ч.)`,
       });
-      ctx.save();
+      ctx.save(["flyeroPasses", "adStats"]);
       return res.status(200).json({ status: true });
     }
 
@@ -1129,7 +1129,7 @@ export function registerExternalProvidersRoutes(app: Express, ctx: AdServerConte
           tgId: uid,
           detail: `Flyer webhook abort: отписка от канала${signature ? ` (${signature})` : ''} — допуск сброшен`,
         });
-        ctx.save();
+        ctx.save(["flyeroPasses", "adStats"]);
       }
       return res.status(200).json({ status: true });
     }
@@ -1214,7 +1214,7 @@ export function registerExternalProvidersRoutes(app: Express, ctx: AdServerConte
       detail: `Linkni webhook: ${status}${subCode ? ` (sub=${subCode})` : ''}${matchedSession ? ' · сессия найдена' : ''}`,
     });
 
-    ctx.save();
+    ctx.save("adStats");
     return res.json({ ok: 1, matched: !!matchedSession });
   };
 
@@ -1731,7 +1731,7 @@ export function registerExternalProvidersRoutes(app: Express, ctx: AdServerConte
         tgId: tgIdStr,
         detail: `MGRAM /reply-ads/show: реклама отправлена ботом (shown=true)`,
       });
-      ctx.save();
+      ctx.save("adStats");
       return res.json({
         ok: 1,
         completed: true,
@@ -1868,7 +1868,7 @@ export function registerExternalProvidersRoutes(app: Express, ctx: AdServerConte
         tgId: sess.tgId,
         detail: `MGRAM подтвердил выполнение задания #${sess.taskIds.join(', ')} (${sess.blockKey})`,
       });
-      ctx.save();
+      ctx.save("adStats");
       return res.json({
         ok: 1,
         completed: true,

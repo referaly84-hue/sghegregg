@@ -650,7 +650,12 @@ function startDrawViewersTicker() {
     } catch (e: any) {}
   };
   pollPresence();
-  DRAW_CTX.viewersTicker = setInterval(pollPresence, 3000);
+  let presenceInflight = false;
+  DRAW_CTX.viewersTicker = setInterval(async () => {
+    if (document.hidden || presenceInflight) return;
+    presenceInflight = true;
+    try { await pollPresence(); } finally { presenceInflight = false; }
+  }, 3000);
 }
 function updateDrawViewersDisplay() {
   const viewers = Math.max(1, DRAW_CTX.viewers || 1);
@@ -1204,14 +1209,17 @@ function renderDrawStandby(app: any) {
     </div>
   </div>`;
 
-  // Быстрый опрос статуса эфира каждые 2.5 секунды
+  // Быстрый опрос статуса эфира каждые 2.5 секунды (с паузой на скрытой вкладке и лёгким /state?lite=1)
+  let standbyInflight = false;
   const standbyTimer = setInterval(async () => {
     if (!location.hash.startsWith('#/draw')) {
       clearInterval(standbyTimer);
       return;
     }
+    if (document.hidden || standbyInflight) return;
+    standbyInflight = true;
     try {
-      const st = await __cliCtx.api('/state');
+      const st = await __cliCtx.api('/state?lite=1');
       if (st && st.liveDraw?.active) {
         clearInterval(standbyTimer);
         __cliCtx.S.st = st;
@@ -1219,7 +1227,9 @@ function renderDrawStandby(app: any) {
         __cliCtx.toast('🔴 Прямой эфир запущен! Добро пожаловать в студию!');
         __cliCtx.route();
       }
-    } catch (e: any) {}
+    } catch (e: any) {} finally {
+      standbyInflight = false;
+    }
   }, 2500);
 }
 function renderAdminDrawLaunch(app: any) {

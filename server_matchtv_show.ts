@@ -843,19 +843,19 @@ export function createMatchTvController(ctx: MatchTvShowContext) {
     }
   }
 
-  function saveUploadedExpertAvatar(expertId: string, dataUrl: string): string | null {
+  async function saveUploadedExpertAvatar(expertId: string, dataUrl: string): Promise<string | null> {
     const m = String(dataUrl || "").trim().match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\r\n]+)$/i);
     if (!m) return null;
     const rawExt = m[1].toLowerCase();
     const ext = rawExt === "jpeg" ? "jpg" : rawExt;
     const buf = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
     if (!buf.length || buf.length > 2.5 * 1024 * 1024) return null;
-    fs.mkdirSync(PORTRAITS_DIR, { recursive: true });
+    await fs.promises.mkdir(PORTRAITS_DIR, { recursive: true });
     const safeId = expertId.replace(/[^a-z0-9_-]/gi, "").slice(0, 24) || "expert";
     const fileName = `${safeId}_${Date.now()}_${crypto.randomBytes(4).toString("hex")}.${ext}`;
     const destPath = path.resolve(PORTRAITS_DIR, fileName);
     if (!destPath.startsWith(PORTRAITS_DIR + path.sep)) return null;
-    fs.writeFileSync(destPath, buf);
+    await fs.promises.writeFile(destPath, buf);
     return `/api/tv/expert-avatar/${fileName}`;
   }
 
@@ -5045,7 +5045,7 @@ ${JSON.stringify(spec5.contextObj)}
       });
     });
 
-    app.post("/api/admin/tv/expert", ctx.admin, (req: Request, res: Response) => {
+    app.post("/api/admin/tv/expert", ctx.admin, async (req: Request, res: Response) => {
       const store = ensureStore();
       const id = String(req.body?.id || "").trim();
       const base = EXPERT_MAP.get(id);
@@ -5094,7 +5094,7 @@ ${JSON.stringify(spec5.contextObj)}
       if (req.body?.clearAvatar === true) {
         next.avatarUrl = "";
       } else if (typeof req.body?.avatarDataUrl === "string" && req.body.avatarDataUrl.trim()) {
-        const savedUrl = saveUploadedExpertAvatar(id, req.body.avatarDataUrl);
+        const savedUrl = await saveUploadedExpertAvatar(id, req.body.avatarDataUrl);
         if (!savedUrl) {
           return ctx.fail(res, "Некорректный файл изображения (допустимы PNG, JPG, WEBP до 2.5 МБ)");
         }

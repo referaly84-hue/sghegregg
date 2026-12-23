@@ -1009,12 +1009,18 @@ __srvCtx.app.get("/api/awards/season", async (req, res) => {
     title: "\u0422\u0440\u0435\u043D\u0435\u0440 \u0433\u043E\u0434\u0430",
     reason: `\u041F\u0440\u0438\u0432\u0451\u043B \u043A\u043E\u043C\u0430\u043D\u0434\u0443 \xAB${championTeam.name}\xBB \u043A \u0447\u0435\u043C\u043F\u0438\u043E\u043D\u0441\u043A\u043E\u043C\u0443 \u0442\u0438\u0442\u0443\u043B\u0443`
   } : null;
-  const matchesMap = {};
+  const matchesMap: Record<string, any> = {};
   const compDoneFx = __srvCtx.seasonFx().filter((f2) => f2.comp === comp && f2.status === "done" && !f2.tech);
-  await __srvCtx.ensureMatches(compDoneFx.map((f) => f.id));
-  for (const f of compDoneFx) {
-    const m = __srvCtx.getMatch(f.id);
-    if (m) matchesMap[f.id] = m;
+  if (__srvCtx.forEachMatchByIds) {
+    await __srvCtx.forEachMatchByIds(compDoneFx.map((f) => f.id), (id, m) => {
+      matchesMap[id] = m;
+    });
+  } else {
+    await __srvCtx.ensureMatches(compDoneFx.map((f) => f.id));
+    for (const f of compDoneFx) {
+      const m = __srvCtx.getMatch(f.id);
+      if (m) matchesMap[f.id] = m;
+    }
   }
   const teamsMap = Object.fromEntries(__srvCtx.db.teams.map((t) => [t.id, __srvCtx.pubTeam(t, isAdmin)]));
   const allMonths = [...new Set(compDoneFx.map((f) => String(f.date || "").slice(0, 7)).filter(Boolean))].sort();

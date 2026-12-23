@@ -209,6 +209,7 @@ export interface ChannelsServerContext {
   buildTeamOfMonth: (month: string, comp: string, fixtures: any[], matchesMap: Record<string, any>, teamsMap: Record<string, any>, isSeason?: boolean) => any;
   ensureMonthAwardsWithAI?: (month: string, comp: string, fixtures: any[], matchesMap: Record<string, any>, teamsMap: Record<string, any>, isSeason?: boolean, opts?: { force?: boolean }) => Promise<any>;
   ensureMatches: (ids: string[]) => Promise<void>;
+  forEachMatchByIds?: (ids: string[], fn: (id: string, m: any) => void | Promise<void>) => Promise<void>;
   getMatch: (id: string) => any;
   formatAwardMonthLabelRu: (ym: string) => string;
   ensureNationalTeam: (teamType?: "main" | "u21") => any;
@@ -2553,11 +2554,17 @@ export function createChannelsController(ctx: ChannelsServerContext) {
         if (!playedFx.length) {
           teamRoundSkipped = true;
         } else {
-        await ctx.ensureMatches(playedFx.map((x: any) => x.id));
         const matchesMap: Record<string, any> = {};
-        for (const f of playedFx) {
-          const m = ctx.getMatch(f.id);
-          if (m) matchesMap[f.id] = m;
+        if (typeof ctx.forEachMatchByIds === "function") {
+          await ctx.forEachMatchByIds(playedFx.map((x: any) => x.id), (fid, m) => {
+            if (m) matchesMap[fid] = m;
+          });
+        } else {
+          await ctx.ensureMatches(playedFx.map((x: any) => x.id));
+          for (const f of playedFx) {
+            const m = ctx.getMatch(f.id);
+            if (m) matchesMap[f.id] = m;
+          }
         }
         const teamsMap = Object.fromEntries((db.teams || []).map((t: any) => [t.id, ctx.pubTeam(t)]));
         const roundAwards = ctx.ensureRoundAwardsWithAI
@@ -2793,11 +2800,17 @@ export function createChannelsController(ctx: ChannelsServerContext) {
               if (monthTargets.length) {
                 const monthPlayedFx = monthAllFx.filter((x: any) => !x.tech);
                 if (monthPlayedFx.length) {
-                  await ctx.ensureMatches(monthPlayedFx.map((x: any) => x.id));
                   const mMap: Record<string, any> = {};
-                  for (const f of monthPlayedFx) {
-                    const mo = ctx.getMatch(f.id);
-                    if (mo) mMap[f.id] = mo;
+                  if (typeof ctx.forEachMatchByIds === "function") {
+                    await ctx.forEachMatchByIds(monthPlayedFx.map((x: any) => x.id), (fid, mo) => {
+                      if (mo) mMap[fid] = mo;
+                    });
+                  } else {
+                    await ctx.ensureMatches(monthPlayedFx.map((x: any) => x.id));
+                    for (const f of monthPlayedFx) {
+                      const mo = ctx.getMatch(f.id);
+                      if (mo) mMap[f.id] = mo;
+                    }
                   }
                   const tMap = Object.fromEntries((db.teams || []).map((t: any) => [t.id, ctx.pubTeam(t)]));
                   const mAwards = ctx.ensureMonthAwardsWithAI

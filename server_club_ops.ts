@@ -1232,11 +1232,8 @@ function purgeAllClubFriendlies() {
       __srvCtx.pgDeleteMatch(fid);
     } catch {
     }
-    try {
-      const fp = __srvCtx.path3.join(__srvCtx.MDIR, fid + ".json");
-      if (__srvCtx.fs3.existsSync(fp)) __srvCtx.fs3.unlinkSync(fp);
-    } catch {
-    }
+    const fp = __srvCtx.path3.join(__srvCtx.MDIR, fid + ".json");
+    __srvCtx.fs3.promises.unlink(fp).catch(() => {});
   }
   if (typeof __srvCtx.queue !== "undefined" && Array.isArray(__srvCtx.queue)) {
     __srvCtx.queue = __srvCtx.queue.filter((id) => !removedIds.has(id));

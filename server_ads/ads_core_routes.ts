@@ -452,7 +452,7 @@ export function registerAdsCoreRoutes(app: Express, ctx: AdServerContext) {
         if (s.blockKey === 'player_talk' && !s.isAdminTest && (reason === 'skip' || reason === 'no_click')) {
           const db = ctx.getDb();
           recordPlayerTalkAdCooldown(db, s.actorKey);
-          ctx.save();
+          ctx.save(["adCooldowns", "adStats"]);
         }
         adSessions.delete(token);
       }
@@ -653,7 +653,7 @@ export function registerAdsCoreRoutes(app: Express, ctx: AdServerContext) {
     if (s.requiresClick && !clicked) {
       if (s.blockKey === 'player_talk' && !s.isAdminTest) {
         recordPlayerTalkAdCooldown(db, s.actorKey);
-        ctx.save();
+        ctx.save(["adCooldowns", "adStats"]);
       }
       getMemBlockCounter(s.blockKey).errors += 1;
       bumpErrorReason(s.blockKey === 'player_talk' ? `Просмотр блока ${PLAYER_TALK_REQUIRED_BLOCK_ID} без клика` : 'Не завершён клик/показ рекламного предложения');
@@ -756,11 +756,11 @@ export function registerAdsCoreRoutes(app: Express, ctx: AdServerContext) {
     if (s.blockKey === 'transfer_request' && !s.isAdminTest) {
       recordTransferAdCooldown(db, s.actorKey);
       cooldown = getTransferCooldownSummary(db, s.actorKey);
-      ctx.save();
+      ctx.save(["adCooldowns", "adStats"]);
     } else if (s.blockKey === 'player_talk' && !s.isAdminTest) {
       recordPlayerTalkAdCooldown(db, s.actorKey);
       cooldown = getPlayerTalkCooldownSummary(db, s.actorKey);
-      ctx.save();
+      ctx.save(["adCooldowns", "adStats"]);
     }
     getMemBlockCounter(s.blockKey).completed += 1;
     const dbStat = ensureDbAdStat(db, s.blockKey);
@@ -817,7 +817,7 @@ export function registerAdsCoreRoutes(app: Express, ctx: AdServerContext) {
     const actor = resolveActor(req);
     const out = creditNtFriendlyAd(ctx, req.tid, blockKey, actor.actorKey, req.body?.adProof);
     if (!out.ok) return ctx.fail(res, out.error);
-    ctx.save();
+    ctx.save(["ntFriendlyAds", "adStats"]);
     res.json({ ok: 1, ads: getNtFriendlyAdSummary(db, req.tid) });
   });
 
@@ -965,7 +965,7 @@ export function registerAdsCoreRoutes(app: Express, ctx: AdServerContext) {
       eur: reward,
     });
 
-    ctx.save();
+    ctx.save(["sponsorCycles", "teams", "budgetHistory", "adStats"]);
     res.json({
       ok: 1,
       amount: reward,
@@ -1028,7 +1028,7 @@ export function registerAdsCoreRoutes(app: Express, ctx: AdServerContext) {
           username: parsed.username,
         });
 
-    ctx.save();
+    ctx.save(["telegramUsers", "telegramClubLinks", "ownerProfiles"]);
     res.json({
       ok: 1,
       verified: parsed.verified,
@@ -1126,7 +1126,7 @@ export function registerAdsCoreRoutes(app: Express, ctx: AdServerContext) {
       if (tgRec?.tgId || hints.tgId) prof.telegramId = tgRec?.tgId || hints.tgId;
       if (tgRec?.username || hints.username) prof.telegramUsername = tgRec?.username || hints.username;
       prof.updatedAt = new Date().toISOString();
-      ctx.save();
+      ctx.save("ownerProfiles");
       return res.json({ ok: 1, profile: prof, message: 'Имя и фото подтянуты из Telegram' });
     }
 
@@ -1156,7 +1156,7 @@ export function registerAdsCoreRoutes(app: Express, ctx: AdServerContext) {
       }
     }
     prof.updatedAt = new Date().toISOString();
-    ctx.save();
+    ctx.save("ownerProfiles");
     res.json({ ok: 1, profile: prof, message: prof.profileKind === 'spectator' ? 'Профиль зрителя обновлён' : 'Профиль владельца обновлён' });
   });
 }

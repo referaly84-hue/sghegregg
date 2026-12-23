@@ -83,6 +83,23 @@ function makeSyncFakePg() {
       tables.meta.set(metaUp[1], params.length ? JSON.parse(String(params[0])) : true);
       return { rowCount: 1, rows: [] };
     }
+    const advLock = sql.match(/^SELECT pg_advisory_xact_lock\(hashtext\(('[^']+'|\$1)\)\)/i);
+    if (advLock) {
+      return { rowCount: 1, rows: [{ pg_advisory_xact_lock: "" }] };
+    }
+    if (/^INSERT INTO meta \(key, value\) VALUES \(\$1, (?:'1'::jsonb|to_jsonb\(1\))\) ON CONFLICT \(key\) DO UPDATE/i.test(sql)) {
+      const k = String(params[0]);
+      const cur = Number(tables.meta.get(k) || 0);
+      tables.meta.set(k, cur + 1);
+      return { rowCount: 1, rows: [] };
+    }
+    if (/^SELECT key, value FROM meta WHERE key LIKE 'sync_ver:%'/i.test(sql)) {
+      const rows: any[] = [];
+      for (const [k, v] of tables.meta.entries()) {
+        if (k.startsWith("sync_ver:")) rows.push({ key: k, value: v });
+      }
+      return { rowCount: rows.length, rows };
+    }
     return { rowCount: 0, rows: [] };
   }
 
@@ -355,10 +372,12 @@ describe("PostgreSQL pool config & incremental syncState", () => {
       assert.equal(r1.status, 200);
       assert.equal(fake.tables.fixtures.get("fx1")?.data.status, "live");
 
-      // Failed PG commit returns 503
+      // Failed PG commit returns 503 AND rolls back mutated in-memory state + clears dirtyTables
       fake.setFailOn(/INSERT INTO fixtures/i);
       const r2 = await fetch(`${base}/api/test-fail`, { method: "POST" });
       assert.equal(r2.status, 503);
+      assert.equal(db.fixtures[0].status, "live", "In-memory fixtures must roll back to lastSynced snapshot on 503");
+      assert.equal(srv.dirtyTables.has("fixtures"), false, "Rolled-back table must not stay dirty");
 
       // /api/login is skipped by durable middleware even if markDirty called
       fake.resetLogs();
@@ -370,13 +389,65 @@ describe("PostgreSQL pool config & incremental syncState", () => {
       const r4 = await fetch(`${base}/api/read`);
       assert.equal(r4.status, 200);
 
-      // pgRequired && !pgActive returns 503 on dirty POST
+      // pgRequired && !pgActive returns 503 on dirty POST and rolls back memory
       srv.pgActive = false;
-      const r5 = await fetch(`${base}/api/test-save`, { method: "POST" });
+      const r5 = await fetch(`${base}/api/test-fail`, { method: "POST" });
       assert.equal(r5.status, 503);
+      assert.equal(db.fixtures[0].status, "live", "In-memory fixtures must roll back when PG is unavailable");
     } finally {
       server.close();
     }
+  });
+
+  it("per-table write queues let unrelated settings commit while fixtures write is blocked", async () => {
+    const { srv, db } = makeHarness();
+    const fake = makeSyncFakePg();
+    let releaseFx!: () => void;
+    const fxGate = new Promise<void>((r) => { releaseFx = r; });
+    const events: string[] = [];
+
+    const origConnect = fake.pool.connect.bind(fake.pool);
+    fake.pool.connect = async () => {
+      const c = await origConnect();
+      const origQ = c.query.bind(c);
+      c.query = async (sql: string, params?: any[]) => {
+        if (/INSERT INTO fixtures/i.test(sql)) {
+          events.push("fixtures_start");
+          await fxGate;
+          events.push("fixtures_end");
+        }
+        if (/INSERT INTO settings/i.test(sql)) {
+          events.push("settings_commit");
+        }
+        return origQ(sql, params);
+      };
+      return c;
+    };
+
+    srv.pool = fake.pool;
+    srv.pgActive = true;
+    for (const [t, rows] of srv.rowsOf(db)) srv.lastSynced.set(t, rows);
+
+    db.fixtures[0].status = "live";
+    db.settings.siteName = "VRPL Next";
+
+    const pFx = srv.pgFlushTargets(db, { tables: new Set(["fixtures"]), kvKeys: new Set(), full: false });
+    await new Promise((r) => setTimeout(r, 15));
+    const pSet = srv.pgFlushTargets(db, { tables: new Set(["settings"]), kvKeys: new Set(), full: false });
+    await pSet;
+
+    assert.equal(events.includes("settings_commit"), true, "settings flush must finish without waiting for fixtures");
+    assert.equal(events.includes("fixtures_end"), false, "fixtures flush is still blocked while settings committed");
+
+    releaseFx();
+    await pFx;
+    assert.equal(events.includes("fixtures_end"), true);
+
+    // Verify advisory locks and monotonic sync_ver:* counters
+    assert.ok(fake.allQueries.some((q) => /pg_advisory_xact_lock/i.test(q)), "syncState must acquire per-table advisory xact lock");
+    const versions = await srv.pgGetTableVersions();
+    assert.equal(versions.fixtures, 1);
+    assert.equal(versions.settings, 1);
   });
 });
 
@@ -441,6 +512,48 @@ describe("ensureMatches deduplication, batch chunking & LRU cache", () => {
     }
     assert.ok(srv.mcache.has("m0"), "Recently accessed m0 must survive LRU eviction");
     assert.equal(srv.mcache.has("m1"), false, "Unaccessed oldest m1 must be evicted first");
+  });
+
+  it("forEachMatchByIds streams >20 matches in batches without evicting mcache", async () => {
+    const app = express();
+    const db: any = { settings: { season: "2026" }, teams: [], fixtures: [] };
+    const batches: string[][] = [];
+    const srv: any = {
+      app,
+      db,
+      __dirname: "/tmp/vrpl-stream-test",
+      crypto,
+      crypto2: crypto,
+      crypto3: crypto,
+      fs2: fs,
+      fs3: fs,
+      path2: path,
+      path3: path,
+      MDIR: "/tmp/vrpl-stream-test",
+      DB_FILE: "/tmp/vrpl-stream-test/db.json",
+      CODES_FILE: "/tmp/vrpl-stream-test/codes.json",
+      DATA_DIR: "/tmp/vrpl-stream-test",
+      pgActive: true,
+      pgLoadMatchesByIds: async (ids: string[]) => {
+        batches.push([...ids]);
+        const map = new Map<string, any>();
+        for (const id of ids) map.set(id, { id, events: [{ t: "goal" }] });
+        return map;
+      },
+      pgFetchMatch: async (id: string) => ({ id, events: [{ t: "goal" }] }),
+    };
+    registerWorldDbModule(srv);
+    srv.setMatchCache("hot_0", { id: "hot_0", events: [] });
+    const seen: string[] = [];
+    const streamIds = ["hot_0", ...Array.from({ length: 45 }, (_, i) => `s${i}`)];
+    await srv.forEachMatchByIds(streamIds, (id: string, m: any) => {
+      if (m) seen.push(id);
+    });
+    assert.equal(seen.length, 46);
+    assert.ok(batches.every((b) => b.length <= 20), `Expected batch <=20, got ${batches.map((b) => b.length)}`);
+    assert.equal(batches.flat().includes("hot_0"), false, "Cached match must be reused without DB fetch");
+    assert.equal(srv.mcache.size, 1, "forEachMatchByIds must not insert streamed matches into mcache");
+    assert.ok(srv.mcache.has("hot_0"), "Existing hot cache entry must stay untouched");
   });
 });
 

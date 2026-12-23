@@ -227,9 +227,14 @@ export async function renderAdminSquadsOfficialsTab(rt: AdminTabRuntime): Promis
       else if (s.total) el.textContent = `✅ ${s.scope}: готово ${s.done} из ${s.total} — обновлено ${s.updated}, не найдено ${s.notFound}, ошибок ${s.failed}${s.error ? '. ' + s.error : ''}`;
       else el.textContent = '';
     };
+    let porInflight = false;
     const porPoll = async () => {
       if (__cliCtx.AT !== 'players' || !isAlive()) return clearInterval(porTimer);
-      let s: any; try { s = await __cliCtx.api('/admin/players/portraits-status'); } catch (x: any) { return clearInterval(porTimer); }
+      if (document.hidden || porInflight) return;
+      porInflight = true;
+      let s: any;
+      try { s = await __cliCtx.api('/admin/players/portraits-status'); } catch (x: any) { porInflight = false; return clearInterval(porTimer); }
+      porInflight = false;
       if (__cliCtx.AT !== 'players' || !isAlive()) return clearInterval(porTimer);
       porShow(s);
       if (!s.running) { clearInterval(porTimer); porTimer = null; load(); }

@@ -1274,10 +1274,11 @@ function getAdsCtx(): AdServerContext {
   return {
     getDb: () => db,
     save: makeScopedSave([
-      "settings", "playerTalks", "budgetHistory", "telegramUsers", "telegramClubLinks",
+      "settings", "teams", "playerTalks", "budgetHistory", "telegramUsers", "telegramClubLinks",
       "ownerProfiles", "predictionWallets", "predictions", "fixtures", "predictionSeasonAwards",
       "predictionLeagues", "sponsorCycles", "friendlyAdUsage", "friendlyRequests", "interviewUsage",
-      "nationalTeam", "nationalTeamU21", "adStats", "flyeroPasses", "linkniWebhooks", "linkniClaimedRefs", "adErrorLogs"
+      "nationalTeam", "nationalTeamU21", "adStats", "adCooldowns", "ntFriendlyAds",
+      "flyeroPasses", "linkniWebhooks", "linkniClaimedRefs", "adErrorLogs"
     ]),
     S: __srvCtx.S,
     team: __srvCtx.team,
@@ -1564,9 +1565,7 @@ function getCampsCtx(): CampsTournamentsContext {
         if (__srvCtx.queue[qi]?.id === id) __srvCtx.queue.splice(qi, 1);
       }
       if (__srvCtx.live[id]) delete __srvCtx.live[id];
-      try {
-        fs3.unlinkSync(path3.join(MDIR, id + ".json"));
-      } catch {}
+      fs3.promises.unlink(path3.join(MDIR, id + ".json")).catch(() => {});
       __srvCtx.pgDeleteMatch(id);
       __srvCtx.mcache.delete(id);
     },
@@ -1714,6 +1713,7 @@ function getChannelsCtx(): ChannelsServerContext {
     buildTeamOfMonth: __srvCtx.buildTeamOfMonth,
     ensureMonthAwardsWithAI: __srvCtx.ensureMonthAwardsWithAI,
     ensureMatches: __srvCtx.ensureMatches,
+    forEachMatchByIds: __srvCtx.forEachMatchByIds,
     getMatch: __srvCtx.getMatch,
     formatAwardMonthLabelRu: __srvCtx.formatAwardMonthLabelRu,
     ensureNationalTeam: __srvCtx.ensureNationalTeam,

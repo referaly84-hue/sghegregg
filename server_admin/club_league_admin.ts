@@ -99,10 +99,7 @@ function applyTechDefeat(f, pr) {
   f.pos = 0;
   f.err = "";
   f.genProgress = null;
-  try {
-    __srvCtx.fs3.unlinkSync(__srvCtx.path3.join(__srvCtx.MDIR, f.id + ".json"));
-  } catch {
-  }
+  __srvCtx.fs3.promises.unlink(__srvCtx.path3.join(__srvCtx.MDIR, f.id + ".json")).catch(() => {});
   __srvCtx.pgDeleteMatch(f.id);
   __srvCtx.mcache.delete(f.id);
   const hName = __srvCtx.sideDisplayName(f, "home"), aName = __srvCtx.sideDisplayName(f, "away");
@@ -2104,10 +2101,7 @@ __srvCtx.app.post("/api/admin/fixture", __srvCtx.admin, (req, res) => {
       linkedNtReset.m.ag = null;
       linkedNtReset.m.pen = null;
     }
-    try {
-      __srvCtx.fs3.unlinkSync(__srvCtx.path3.join(__srvCtx.MDIR, f.id + ".json"));
-    } catch {
-    }
+    __srvCtx.fs3.promises.unlink(__srvCtx.path3.join(__srvCtx.MDIR, f.id + ".json")).catch(() => {});
     __srvCtx.pgDeleteMatch(f.id);
     __srvCtx.mcache.delete(f.id);
     __srvCtx.invalidateAgg();
@@ -2367,10 +2361,7 @@ __srvCtx.app.post("/api/admin/fixture/tech-defeat", __srvCtx.admin, (req, res) =
     if (__srvCtx.queue[qi]?.id === f.id) __srvCtx.queue.splice(qi, 1);
   }
   if (__srvCtx.live[f.id]) delete __srvCtx.live[f.id];
-  try {
-    __srvCtx.fs3.unlinkSync(__srvCtx.path3.join(__srvCtx.MDIR, f.id + ".json"));
-  } catch {
-  }
+  __srvCtx.fs3.promises.unlink(__srvCtx.path3.join(__srvCtx.MDIR, f.id + ".json")).catch(() => {});
   __srvCtx.pgDeleteMatch(f.id);
   __srvCtx.mcache.delete(f.id);
 

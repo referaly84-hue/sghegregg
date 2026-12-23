@@ -428,7 +428,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
       createdAt: new Date().toISOString(),
     };
     db.predictions.push(pred);
-    ctx.save();
+    ctx.save("predictions");
 
     res.json({
       ok: 1,
@@ -478,7 +478,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
       db.predictions.push(pred);
       created.push(pred);
     }
-    ctx.save();
+    ctx.save("predictions");
 
     res.json({
       ok: 1,
@@ -514,7 +514,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
       createdAt: new Date().toISOString(),
     };
     db.predictionLeagues.unshift(lg);
-    ctx.save();
+    ctx.save("predictionLeagues");
     res.json({ ok: 1, league: lg, message: `Лига «${name}» создана! Код приглашения: ${code}` });
   });
 
@@ -534,7 +534,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
     lg.members ||= [];
     if (!lg.members.includes(actor.actorKey)) {
       lg.members.push(actor.actorKey);
-      ctx.save();
+      ctx.save("predictionLeagues");
     }
     res.json({ ok: 1, leagueId: lg.id, message: `Вы вступили в лигу «${lg.name}»!` });
   });
@@ -546,7 +546,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
     const lg = (db.predictionLeagues || []).find((x: any) => x.id === leagueId);
     if (!lg) return ctx.fail(res, 'Лига не найдена');
     lg.members = (lg.members || []).filter((m: string) => m !== actor.actorKey);
-    ctx.save();
+    ctx.save("predictionLeagues");
     res.json({ ok: 1, message: `Вы покинули лигу «${lg.name}»` });
   });
 
@@ -638,7 +638,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
       createdAt: new Date().toISOString(),
     });
     recordNationalAdUsage(ctx, actor.actorKey, adBlockKey, { isMgram: isMgramNt });
-    ctx.save();
+    ctx.save([teamType === "u21" ? "nationalTeamU21" : "nationalTeam", "adStats"]);
     res.json({
       ok: 1,
       adQuota: buildNationalAdSummary(db, actor.actorKey),
@@ -691,7 +691,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
     prop.voters.push(actor.actorKey);
     prop.votes = prop.voters.length;
     recordNationalAdUsage(ctx, actor.actorKey, adBlockKey, { isMgram: isMgramNt });
-    ctx.save();
+    ctx.save([teamType === "u21" ? "nationalTeamU21" : "nationalTeam", "adStats"]);
     res.json({
       ok: 1,
       votes: prop.votes,
@@ -755,7 +755,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
       createdAt: new Date().toISOString(),
     });
     recordNationalAdUsage(ctx, actor.actorKey, adBlockKey, { isMgram: isMgramNt });
-    ctx.save();
+    ctx.save([teamType === "u21" ? "nationalTeamU21" : "nationalTeam", "adStats"]);
     res.json({
       ok: 1,
       adQuota: buildNationalAdSummary(db, actor.actorKey),
@@ -799,7 +799,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
     prop.voters.push(actor.actorKey);
     prop.votes = prop.voters.length;
     recordNationalAdUsage(ctx, actor.actorKey, adBlockKey, { isMgram: isMgramNt });
-    ctx.save();
+    ctx.save([teamType === "u21" ? "nationalTeamU21" : "nationalTeam", "adStats"]);
     res.json({
       ok: 1,
       votes: prop.votes,
@@ -819,7 +819,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
     if (nt.current.playerProposals.length === before) {
       return ctx.fail(res, 'Предложенный игрок не найден');
     }
-    ctx.save();
+    ctx.save(teamType === "u21" ? "nationalTeamU21" : "nationalTeam");
     res.json({ ok: 1, message: 'Вариант игрока удалён из списка' });
   });
 
@@ -829,7 +829,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
     const { playerProposals } = getNationalProposals(nt.current);
     const removedCount = playerProposals.length;
     nt.current.playerProposals = [];
-    if (removedCount > 0) ctx.save();
+    if (removedCount > 0) ctx.save(teamType === "u21" ? "nationalTeamU21" : "nationalTeam");
     res.json({
       ok: 1,
       removedCount,
@@ -848,7 +848,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
     if (nt.current.opponentProposals.length === before) {
       return ctx.fail(res, 'Вариант соперника не найден');
     }
-    ctx.save();
+    ctx.save(teamType === "u21" ? "nationalTeamU21" : "nationalTeam");
     res.json({ ok: 1, message: 'Вариант соперника удалён' });
   });
 
@@ -1471,7 +1471,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
     const db = ctx.getDb();
     if (db) db.adErrorLogs = [];
     fallbackAdErrorLogs.length = 0;
-    ctx.save();
+    ctx.save("adErrorLogs");
     res.json({ ok: 1, message: 'Журнал ошибок рекламы очищен' });
   });
 
@@ -1534,7 +1534,7 @@ export function registerPredictionsAndAdsAdminRoutes(app: Express, ctx: AdServer
     } else if (typeof b.mgramApiKey === 'string' && b.mgramApiKey.trim() && !b.mgramApiKey.includes('\u2022') && ctx.saveMgramApiKey) {
       ctx.saveMgramApiKey(b.mgramApiKey.trim());
     }
-    ctx.save();
+    ctx.save(b.resetFlyeroPasses ? ["settings", "flyeroPasses"] : "settings");
     res.json({
       ok: 1,
       adsgramBlocks: getAdsgramBlocks(db),

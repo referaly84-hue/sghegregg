@@ -883,7 +883,7 @@ export function fmtCooldownWords(ms: number): string {
 
 export interface AdServerContext {
   getDb: () => any;
-  save: () => void;
+  save: (dirtyKeys?: string | string[] | Set<string>) => void;
   S: () => string;
   team: (id: string) => any;
   tn: (id: string) => string;
@@ -2453,7 +2453,7 @@ export function executeSponsorCredit(
     eur: approved ? sp.rewardEur : 0,
   });
 
-  ctx.save();
+  ctx.save(["teams", "budgetHistory", "sponsorCycles", "adStats"]);
   const summary = buildSponsorSummary(ctx, teamId);
   return {
     ok: true,
@@ -2532,7 +2532,7 @@ export function executeCoinsCredit(
     coins: reward,
   });
 
-  ctx.save();
+  ctx.save(["predictionWallets", "adStats"]);
 
   return {
     ok: true,

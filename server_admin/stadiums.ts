@@ -554,13 +554,13 @@ async function cacheStadiumPhotoLocally(stadiumId: string, imageUrl: string): Pr
     else if (ct.includes("webp") || /\.webp(?:$|\?)/i.test(s)) ext = ".webp";
     else if (!ct.includes("jpeg") && !ct.includes("jpg") && !/\.jpe?g(?:$|\?)/i.test(s)) return s;
 
-    __srvCtx.fs3.mkdirSync(__srvCtx.STADIUM_PHOTOS_DIR, { recursive: true });
+    await __srvCtx.fs3.promises.mkdir(__srvCtx.STADIUM_PHOTOS_DIR, { recursive: true });
     const safeId = String(stadiumId || __srvCtx.uid()).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || __srvCtx.uid();
     const fileName = `${safeId}${ext}`;
     const baseResolved = __srvCtx.path3.resolve(__srvCtx.STADIUM_PHOTOS_DIR);
     const destResolved = __srvCtx.path3.resolve(__srvCtx.STADIUM_PHOTOS_DIR, fileName);
     if (!destResolved.startsWith(baseResolved + __srvCtx.path3.sep)) return s;
-    __srvCtx.fs3.writeFileSync(destResolved, fetched.buf);
+    await __srvCtx.fs3.promises.writeFile(destResolved, fetched.buf);
     return `/uploads/stadiums/${fileName}?v=${Date.now().toString(36)}`;
   } catch {
     return s;

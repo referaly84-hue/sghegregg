@@ -441,6 +441,8 @@ export interface ServerContext {
   markDirty?: (keys?: string | string[] | Set<string>) => void;
   httpSaveCtx?: AsyncLocalStorage<any>;
   pgFlushTargets?: (getDbFn?: () => any, targets?: { tables: Set<string>; kvKeys: Set<string>; full: boolean }) => Promise<void>;
+  pgGetTableVersions?: () => Promise<Record<string, number>>;
+  rollbackTargetsFromLastSynced?: (db2: any, target: { tables?: Set<string> | string[]; kvKeys?: Set<string> | string[]; full?: boolean }) => string[];
   durableHttpSaveMiddleware?: RequestHandler;
   connConfig?: () => any;
   pgSaveAiHistoryItem: (item: any) => any;
@@ -449,6 +451,7 @@ export interface ServerContext {
   getMatch: (id: string) => MatchRecord | null;
   ensureMatch: (id: string, includeScheduled?: boolean) => Promise<MatchRecord | null>;
   ensureMatches: (ids: string[]) => Promise<void>;
+  forEachMatchByIds?: (ids: string[], fn: (id: string, m: MatchRecord) => void | Promise<void>, opts?: { batchSize?: number }) => Promise<void>;
   putMatch: (id: string, m: MatchRecord) => void;
   putMatchNow: (id: string, m: MatchRecord) => void;
   setMatchCache: (id: string, m: MatchRecord) => void;

@@ -68,6 +68,7 @@ export function registerWorldDbModule(__srvCtx: any) {
     discKey: { enumerable: true, configurable: true, get: () => discKey },
     ensureMatch: { enumerable: true, configurable: true, get: () => ensureMatch },
     ensureMatches: { enumerable: true, configurable: true, get: () => ensureMatches },
+    forEachMatchByIds: { enumerable: true, configurable: true, get: () => forEachMatchByIds },
     ensureNtTeams: { enumerable: true, configurable: true, get: () => ensureNtTeams },
     ensureTeamCodes: { enumerable: true, configurable: true, get: () => ensureTeamCodes },
     esc: { enumerable: true, configurable: true, get: () => esc },
@@ -1218,6 +1219,66 @@ async function ensureMatches(ids: string[]) {
   }
   if (waitPromises.length) {
     await Promise.all(waitPromises);
+  }
+}
+
+async function forEachMatchByIds(
+  ids: string[],
+  fn: (id: string, m: any) => void | Promise<void>,
+  opts?: { batchSize?: number }
+) {
+  if (!Array.isArray(ids) || !ids.length) return;
+  const batchSize = Math.max(1, Math.min(50, Number(opts?.batchSize) || MATCH_FETCH_BATCH_SIZE));
+  const seen = new Set<string>();
+  const uncached: string[] = [];
+  const now = Date.now();
+  for (const rawId of ids) {
+    const id = String(rawId || "");
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    if (mcache.has(id)) {
+      await fn(id, mcache.get(id));
+      continue;
+    }
+    if (!__srvCtx.pgActive) {
+      const m = getMatch(id);
+      if (m) await fn(id, m);
+      continue;
+    }
+    const f = fx(id);
+    if (f && f.status === "scheduled") continue;
+    const missedAt = matchMissingCache.get(id);
+    if (missedAt && now - missedAt < 6e4) continue;
+    uncached.push(id);
+  }
+  for (let i = 0; i < uncached.length; i += batchSize) {
+    const chunk = uncached.slice(i, i + batchSize);
+    const toQuery: string[] = [];
+    const inflightHits: Array<{ id: string; p: Promise<any> }> = [];
+    for (const id of chunk) {
+      const inf = matchFetchInflight.get(id);
+      if (inf) inflightHits.push({ id, p: inf });
+      else toQuery.push(id);
+    }
+    if (inflightHits.length) {
+      const resolved = await Promise.allSettled(inflightHits.map((x) => x.p));
+      for (let j = 0; j < inflightHits.length; j++) {
+        const r = resolved[j];
+        if (r.status === "fulfilled" && r.value) await fn(inflightHits[j].id, r.value);
+      }
+    }
+    if (toQuery.length) {
+      const loaded = await __srvCtx.pgLoadMatchesByIds(toQuery);
+      const missAt = Date.now();
+      for (const id of toQuery) {
+        const m = loaded?.get ? loaded.get(id) : null;
+        if (m) {
+          await fn(id, m);
+        } else {
+          matchMissingCache.set(id, missAt);
+        }
+      }
+    }
   }
 }
 
@@ -2821,12 +2882,10 @@ async function getTeamOfRoundStatsForComp(comp: string): Promise<TorCompStats> {
     return emptyRes;
   }
 
-  await ensureMatches(compFx.map((f: any) => f.id));
   const matchesMap: Record<string, any> = {};
-  for (const f of compFx) {
-    const m = getMatch(f.id);
-    if (m) matchesMap[f.id] = m;
-  }
+  await forEachMatchByIds(compFx.map((f: any) => f.id), (id, m) => {
+    matchesMap[id] = m;
+  });
   const teamsMap = Object.fromEntries(__srvCtx.db.teams.map((t: any) => [t.id, __srvCtx.pubTeam(t, false)]));
   const rounds = [...new Set(compFx.map((f: any) => roundLabel(f)))];
 

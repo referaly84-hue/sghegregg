@@ -1096,8 +1096,9 @@ function computeRefereeMatchEval(f, events = [], matchObj: any = null, storedHis
     topBonus: 0
   };
 }
-function reconcileRefereeStats() {
+function reconcileRefereeStats(matchLookup?: (fid: string) => any) {
   if (!__srvCtx.db?.referees) return;
+  const getMatchObj = matchLookup || ((fid: string) => __srvCtx.getMatch(fid));
   const refs = __srvCtx.db.referees;
   const refById = new Map<string, any>();
   const refByName = new Map<string, any>();
@@ -1145,7 +1146,7 @@ function reconcileRefereeStats() {
       headRef = refByName.get(String(f.refereeName).trim().toLowerCase()) || null;
       if (headRef && !f.refereeId) f.refereeId = headRef.id;
     }
-    const mObj = __srvCtx.getMatch(f.id);
+    const mObj = getMatchObj(f.id);
     const evs = Array.isArray(mObj?.events) ? mObj.events : [];
     const evalRes = headRef ? computeRefereeMatchEval(f, evs, mObj, oldHistByRefFid.get(headRef.id)?.get(f.id)) : null;
 
@@ -1572,14 +1573,24 @@ __srvCtx.app.get("/api/admin/referees", __srvCtx.admin, async (req, res) => {
   const doneRefs = (__srvCtx.db.fixtures || [])
     .filter((f) => f && f.status === "done" && !f.tech && (f.varReferee || f.avarReferee || f.refereeId || f.refereeName));
   const doneVarIds = doneRefs.map((f) => f.id);
-  await __srvCtx.ensureMatches(doneVarIds);
-  reconcileRefereeStats();
+  const doneMatches = new Map<string, any>();
+  if (typeof __srvCtx.forEachMatchByIds === "function") {
+    await __srvCtx.forEachMatchByIds(doneVarIds, (fid, m) => { if (m) doneMatches.set(fid, m); });
+  } else {
+    await __srvCtx.ensureMatches(doneVarIds);
+    for (const fid of doneVarIds) {
+      const m = __srvCtx.getMatch(fid);
+      if (m) doneMatches.set(fid, m);
+    }
+  }
+  const getDoneMatch = (fid: string) => doneMatches.get(fid) || __srvCtx.getMatch(fid);
+  reconcileRefereeStats(getDoneMatch);
   let totalHeadDone = 0;
   let missingHeadAi = 0;
   let totalVarDone = 0;
   let missingVarAi = 0;
   for (const f of doneRefs) {
-    const mObj = __srvCtx.getMatch(f.id);
+    const mObj = getDoneMatch(f.id);
     if (f.refereeId || f.refereeName) {
       totalHeadDone++;
       const rRep = mObj?.refereeReport || f.refereeReport;
@@ -1620,15 +1631,40 @@ __srvCtx.app.post("/api/admin/referees/evaluate-ai", __srvCtx.admin, async (req,
     }
     return true;
   });
-  await __srvCtx.ensureMatches(allDone.map((f) => f.id));
-  const todo = allDone.filter((f) => {
-    if (force) return true;
-    const mObj = __srvCtx.getMatch(f.id);
-    const needHead = !!(f.refereeId || f.refereeName) && __srvCtx.clampJudgeScore2to10((mObj?.refereeReport || f.refereeReport)?.rating) === null;
-    const needVar = __srvCtx.fixtureSupportsVar(f) && !!(f.varReferee || f.avarReferee) && __srvCtx.clampJudgeScore2to10((mObj?.varReport || f.varReport)?.rating) === null;
-    const needAsst = Array.isArray(f.assistants) && f.assistants.length > 0 && __srvCtx.clampJudgeScore2to10((mObj?.assistantsReport || f.assistantsReport)?.rating) === null;
-    return needHead || needVar || needAsst;
-  }).slice(0, limit);
+  const todo: any[] = [];
+  const allDoneById = new Map(allDone.map((f) => [f.id, f]));
+  if (force) {
+    todo.push(...allDone.slice(0, limit));
+  } else if (typeof __srvCtx.forEachMatchByIds === "function") {
+    await __srvCtx.forEachMatchByIds(allDone.map((f) => f.id), (fid, mObj) => {
+      if (todo.length >= limit) return;
+      const f = allDoneById.get(fid);
+      if (!f) return;
+      const needHead = !!(f.refereeId || f.refereeName) && __srvCtx.clampJudgeScore2to10((mObj?.refereeReport || f.refereeReport)?.rating) === null;
+      const needVar = __srvCtx.fixtureSupportsVar(f) && !!(f.varReferee || f.avarReferee) && __srvCtx.clampJudgeScore2to10((mObj?.varReport || f.varReport)?.rating) === null;
+      const needAsst = Array.isArray(f.assistants) && f.assistants.length > 0 && __srvCtx.clampJudgeScore2to10((mObj?.assistantsReport || f.assistantsReport)?.rating) === null;
+      if (needHead || needVar || needAsst) todo.push(f);
+    });
+    for (const f of allDone) {
+      if (todo.length >= limit) break;
+      if (todo.includes(f)) continue;
+      const mObj = __srvCtx.getMatch(f.id);
+      const needHead = !!(f.refereeId || f.refereeName) && __srvCtx.clampJudgeScore2to10((mObj?.refereeReport || f.refereeReport)?.rating) === null;
+      const needVar = __srvCtx.fixtureSupportsVar(f) && !!(f.varReferee || f.avarReferee) && __srvCtx.clampJudgeScore2to10((mObj?.varReport || f.varReport)?.rating) === null;
+      const needAsst = Array.isArray(f.assistants) && f.assistants.length > 0 && __srvCtx.clampJudgeScore2to10((mObj?.assistantsReport || f.assistantsReport)?.rating) === null;
+      if (needHead || needVar || needAsst) todo.push(f);
+    }
+  } else {
+    await __srvCtx.ensureMatches(allDone.map((f) => f.id));
+    todo.push(...allDone.filter((f) => {
+      const mObj = __srvCtx.getMatch(f.id);
+      const needHead = !!(f.refereeId || f.refereeName) && __srvCtx.clampJudgeScore2to10((mObj?.refereeReport || f.refereeReport)?.rating) === null;
+      const needVar = __srvCtx.fixtureSupportsVar(f) && !!(f.varReferee || f.avarReferee) && __srvCtx.clampJudgeScore2to10((mObj?.varReport || f.varReport)?.rating) === null;
+      const needAsst = Array.isArray(f.assistants) && f.assistants.length > 0 && __srvCtx.clampJudgeScore2to10((mObj?.assistantsReport || f.assistantsReport)?.rating) === null;
+      return needHead || needVar || needAsst;
+    }).slice(0, limit));
+  }
+  await __srvCtx.ensureMatches(todo.map((f) => f.id));
 
   let evaluated = 0;
   let failed = 0;
@@ -1731,7 +1767,12 @@ __srvCtx.app.get("/api/admin/referee/:id/details", __srvCtx.admin, async (req, r
     const storedVar = varHistMap.get(f.id);
     if ((!isHead && !isVar) || (isHead && stored?.evalSource !== "ai") || (isVar && storedVar?.evalSource !== "ai")) needFetchIds.push(f.id);
   }
-  await __srvCtx.ensureMatches(needFetchIds);
+  const fetchedRefMatches = new Map<string, any>();
+  if (typeof __srvCtx.forEachMatchByIds === "function") {
+    await __srvCtx.forEachMatchByIds(needFetchIds, (fid, m) => { if (m) fetchedRefMatches.set(fid, m); });
+  } else {
+    await __srvCtx.ensureMatches(needFetchIds);
+  }
   const history: any[] = [];
   for (const f of allFx) {
     if (f.status !== "done" || f.tech) continue;
@@ -1754,7 +1795,7 @@ __srvCtx.app.get("/api/admin/referee/:id/details", __srvCtx.admin, async (req, r
     const tierInfo = __srvCtx.classifyMatchTier(f);
     const stored = histMap.get(f.id);
     const storedVar = varHistMap.get(f.id);
-    const matchObj = __srvCtx.getMatch(f.id);
+    const matchObj = fetchedRefMatches.get(f.id) || __srvCtx.getMatch(f.id);
     const evalStats = roleInMatch === "head" && stored?.evalSource === "ai" && stored?.matchRating != null
       ? stored
       : computeRefereeMatchEval(f, matchObj?.events || [], matchObj, stored);

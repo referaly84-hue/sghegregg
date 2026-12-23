@@ -1866,7 +1866,7 @@ export function awardSeasonPredictionPrizes(ctx: AdServerContext, season?: strin
 
   const record = { season: targetSeason, awardedAt: nowIso, winners };
   db.predictionSeasonAwards.unshift(record);
-  ctx.save();
+  ctx.save(["predictionSeasonAwards", "predictionWallets", "teams", "budgetHistory", "ownerProfiles"]);
   return { alreadyAwarded: false, ...record };
 }
 

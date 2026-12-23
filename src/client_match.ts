@@ -147,6 +147,7 @@ async function pgMatch(app: any, id: any) {
 
     pollTimer = setInterval(() => {
       if (!isAlive()) { cleanupLive(); return; }
+      if (document.hidden) return;
       const sseHealthy = __cliCtx.S.es && __cliCtx.S.es.readyState === 1 && (Date.now() - lastSseAt < 25000);
       if (!sseHealthy) syncMatch(false);
     }, 5000);
@@ -154,13 +155,18 @@ async function pgMatch(app: any, id: any) {
   }
 
   if (M.fixture.status === 'scheduled' || M.fixture.status === 'queued' || M.fixture.status === 'generating') {
+    let preMatchInflight = false;
     const t = setInterval(async () => {
       if (!isAlive()) return clearInterval(t);
+      if (document.hidden || preMatchInflight) return;
+      preMatchInflight = true;
       try {
         const x = await __cliCtx.api('/match/' + id);
         if (!isAlive()) return clearInterval(t);
         if (x.fixture.status !== M.fixture.status) { clearInterval(t); pgMatch(document.getElementById('app'), id); }
-      } catch { }
+      } catch { } finally {
+        preMatchInflight = false;
+      }
     }, 4000);
     __cliCtx.S.matchCleanup = () => clearInterval(t);
   }

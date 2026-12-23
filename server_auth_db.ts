@@ -20,6 +20,7 @@ export function registerAuthDbModule(app: Express, __srvCtx: any) {
     canManageClubId: { enumerable: true, configurable: true, get: () => canManageClubId },
     cleanSecretKeyValue: { enumerable: true, configurable: true, get: () => cleanSecretKeyValue },
     connConfig: { enumerable: true, configurable: true, get: () => connConfig },
+    dirtyTables: { enumerable: true, configurable: true, get: () => dirtyTables },
     durableHttpSaveMiddleware: { enumerable: true, configurable: true, get: () => durableHttpSaveMiddleware },
     getSecretsStatus: { enumerable: true, configurable: true, get: () => getSecretsStatus },
     hasStaffRole: { enumerable: true, configurable: true, get: () => hasStaffRole },
@@ -34,7 +35,9 @@ export function registerAuthDbModule(app: Express, __srvCtx: any) {
     normalizeDbUrlValue: { enumerable: true, configurable: true, get: () => normalizeDbUrlValue },
     pgActive: { enumerable: true, configurable: true, get: () => pgActive, set: (v: any) => { pgActive = v; } },
     pgFlushTargets: { enumerable: true, configurable: true, get: () => pgFlushTargets },
+    pgGetTableVersions: { enumerable: true, configurable: true, get: () => pgGetTableVersions },
     pgRequired: { enumerable: true, configurable: true, get: () => pgRequired, set: (v: any) => { pgRequired = v; } },
+    rollbackTargetsFromLastSynced: { enumerable: true, configurable: true, get: () => rollbackTargetsFromLastSynced },
     pgClearAiHistory: { enumerable: true, configurable: true, get: () => pgClearAiHistory },
     pgCommitDictEntries: { enumerable: true, configurable: true, get: () => pgCommitDictEntries },
     pgCommitLineupTx: { enumerable: true, configurable: true, get: () => pgCommitLineupTx },
@@ -310,6 +313,14 @@ async function pgClose() {
   if (__srvCtx.stateRunning) {
     try { await __srvCtx.stateRunning; } catch {}
   }
+  if (fullScanBarrier) {
+    try { await fullScanBarrier; } catch {}
+  }
+  if (tableWriteChains.size) {
+    try { await Promise.allSettled(Array.from(tableWriteChains.values())); } catch {}
+  }
+  tableWriteChains.clear();
+  fullScanBarrier = null;
   for (const t of __srvCtx.matchTimers.values()) clearTimeout(t);
   __srvCtx.matchTimers.clear();
   __srvCtx.pendingMatches.clear();
@@ -352,6 +363,8 @@ var lastSynced = /* @__PURE__ */ new Map();
 var dirtyTables = /* @__PURE__ */ new Set();
 var dirtyKvKeys = /* @__PURE__ */ new Set();
 var fullScanPending = false;
+var tableWriteChains = /* @__PURE__ */ new Map<string, Promise<any>>();
+var fullScanBarrier: Promise<any> | null = null;
 var SYNC_SLICE_MS = 8;
 var SYNC_YIELD_EVERY = 128;
 var yieldToLoop = () => new Promise<void>((r) => setImmediate(r));
@@ -700,15 +713,20 @@ async function syncState(
   }
 
   if (force) {
-    // Full wipe/reimport stays atomic in a single transaction
+    // Full wipe/reimport stays atomic in a single transaction with global advisory lock
     const c = await pool.connect();
     try {
       await c.query("BEGIN");
+      await c.query("SELECT pg_advisory_xact_lock(hashtext('vrpl_tbl:__full__'))");
       for (const d of allDiffs) {
         await c.query(`DELETE FROM ${d.table}`);
       }
       for (const d of changed) {
         if (d.up.length) await upsertRows(c, d.table, d.up);
+        await c.query(
+          `INSERT INTO meta (key, value) VALUES ($1, '1'::jsonb) ON CONFLICT (key) DO UPDATE SET value = to_jsonb((COALESCE((meta.value)::bigint, 0) + 1))`,
+          [`sync_ver:${d.table}`]
+        );
       }
       await c.query(`INSERT INTO meta (key, value) VALUES ('saved_at', $1::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [String(savedAt)]);
       await c.query(`INSERT INTO meta (key, value) VALUES ('initialized', 'true'::jsonb) ON CONFLICT (key) DO NOTHING`);
@@ -724,13 +742,18 @@ async function syncState(
     return { upserts: ups, deletes: dels };
   }
 
-  // Incremental mode: short per-table transaction so no single BEGIN..COMMIT locks the whole DB
+  // Incremental mode: short per-table transaction + transaction-scoped advisory lock for multi-instance safety
   for (const d of changed) {
     const c = await pool.connect();
     try {
       await c.query("BEGIN");
+      await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`vrpl_tbl:${d.table}`]);
       if (d.del.length) await deleteKeys(c, d.table, d.del);
       if (d.up.length) await upsertRows(c, d.table, d.up);
+      await c.query(
+        `INSERT INTO meta (key, value) VALUES ($1, '1'::jsonb) ON CONFLICT (key) DO UPDATE SET value = to_jsonb((COALESCE((meta.value)::bigint, 0) + 1))`,
+        [`sync_ver:${d.table}`]
+      );
       await c.query("COMMIT");
     } catch (e) {
       await c.query("ROLLBACK").catch(() => {
@@ -751,6 +774,75 @@ async function syncState(
   await q(`INSERT INTO meta (key, value) VALUES ('saved_at', $1::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [String(savedAt)]);
   await q(`INSERT INTO meta (key, value) VALUES ('initialized', 'true'::jsonb) ON CONFLICT (key) DO NOTHING`);
   return { upserts: ups, deletes: dels };
+}
+async function pgGetTableVersions(): Promise<Record<string, number>> {
+  if (!pgActive) return {};
+  const r = await q(`SELECT key, value FROM meta WHERE key LIKE 'sync_ver:%'`);
+  const out: Record<string, number> = {};
+  for (const row of r.rows || []) {
+    const tbl = String(row.key || "").slice("sync_ver:".length);
+    if (tbl) out[tbl] = Number(row.value) || 0;
+  }
+  return out;
+}
+function rollbackTargetsFromLastSynced(db2: any, target: { tables?: Set<string> | string[]; kvKeys?: Set<string> | string[]; full?: boolean }): string[] {
+  const restored: string[] = [];
+  if (!db2 || lastSynced.size === 0) return restored;
+  const restoreTable = (table2: string) => {
+    const def = TABLE_DEF_MAP.get(table2);
+    const snap = lastSynced.get(table2);
+    if (!def || !snap) return;
+    if (def.kind === "array" && def.key) {
+      const entries = Array.from(snap.values()).sort((a: any, b: any) => (Number(a.pos) || 0) - (Number(b.pos) || 0));
+      db2[def.key] = entries.map((e: any) => JSON.parse(e.json));
+      dirtyTables.delete(table2);
+      restored.push(table2);
+    } else if (def.kind === "dict" && def.key) {
+      const next: Record<string, any> = {};
+      for (const [k, e] of snap.entries()) next[k] = JSON.parse((e as any).json);
+      db2[def.key] = next;
+      dirtyTables.delete(table2);
+      restored.push(table2);
+    } else if (def.kind === "settings") {
+      const next: Record<string, any> = {};
+      for (const [k, e] of snap.entries()) next[k] = JSON.parse((e as any).json);
+      db2.settings = next;
+      dirtyTables.delete("settings");
+      restored.push("settings");
+    } else if (def.kind === "kv") {
+      for (const k of Object.keys(db2)) {
+        if (!HANDLED.has(k) && !snap.has(k)) delete db2[k];
+      }
+      for (const [k, e] of snap.entries()) {
+        db2[k] = JSON.parse((e as any).json);
+      }
+      dirtyTables.delete("kv");
+      dirtyKvKeys.clear();
+      restored.push("kv");
+    }
+  };
+  if (target.full) {
+    for (const table2 of lastSynced.keys()) restoreTable(table2);
+    fullScanPending = false;
+    return restored;
+  }
+  const tables = target.tables ? Array.from(target.tables) : [];
+  for (const t of tables) {
+    const tbl = TABLE_DEF_MAP.has(t) ? t : KEY_TO_TABLE_MAP.get(t);
+    if (tbl) restoreTable(tbl);
+  }
+  const kvKeys = target.kvKeys ? Array.from(target.kvKeys) : [];
+  if (kvKeys.length) {
+    const kvSnap = lastSynced.get("kv");
+    for (const k of kvKeys) {
+      if (HANDLED.has(k)) continue;
+      if (kvSnap && kvSnap.has(k)) db2[k] = JSON.parse(kvSnap.get(k).json);
+      else delete db2[k];
+      dirtyKvKeys.delete(k);
+      restored.push(`kv:${k}`);
+    }
+  }
+  return restored;
 }
 var ALLOWED_DICT_TABLES = new Set(DICTS.map((d) => d.table));
 function markLastSyncedEntry(table: string, key: string, json: string | null) {
@@ -998,43 +1090,57 @@ async function pgLoadSessions() {
   return out;
 }
 var STATE_DELAY_MS = 1500;
-async function runState() {
+async function runState(opts?: { forceFull?: boolean }) {
   if (!__srvCtx.getDb) return;
   __srvCtx.stateDirty = false;
-  const doFull = fullScanPending || lastSynced.size === 0;
+  const doFull = !!opts?.forceFull || fullScanPending || lastSynced.size === 0;
   const snapTables = new Set(dirtyTables);
   const snapKvKeys = new Set(dirtyKvKeys);
-  fullScanPending = false;
-  dirtyTables.clear();
-  dirtyKvKeys.clear();
   if (!doFull && snapTables.size === 0 && snapKvKeys.size === 0) return;
-  try {
-    const r = doFull
-      ? await syncState(__srvCtx.getDb(), false)
-      : await syncState(__srvCtx.getDb(), false, { tables: snapTables, kvKeys: snapKvKeys });
-    if (r.upserts || r.deletes) {
+
+  const exec = async () => {
+    try {
+      const r = doFull
+        ? await syncState(__srvCtx.getDb(), false)
+        : await syncState(__srvCtx.getDb(), false, { tables: snapTables, kvKeys: snapKvKeys });
+      if (r.upserts || r.deletes) {
+      }
+    } catch (e: any) {
+      console.error("PostgreSQL: запись базы не удалась, повторю:", e?.message || e);
+      __srvCtx.stabilityCtrl?.recordDatabaseError("PostgreSQL syncState", e);
+      if (doFull) {
+        fullScanPending = true;
+      } else {
+        for (const t of snapTables) dirtyTables.add(t);
+        for (const k of snapKvKeys) dirtyKvKeys.add(k);
+      }
+      __srvCtx.stateDirty = true;
     }
-  } catch (e: any) {
-    console.error("PostgreSQL: запись базы не удалась, повторю:", e?.message || e);
-    __srvCtx.stabilityCtrl?.recordDatabaseError("PostgreSQL syncState", e);
-    if (doFull) {
-      fullScanPending = true;
-    } else {
-      for (const t of snapTables) dirtyTables.add(t);
-      for (const k of snapKvKeys) dirtyKvKeys.add(k);
+    if (__srvCtx.stateDirty) {
+      __srvCtx.stateDirty = false;
+      schedule(5e3);
     }
-    __srvCtx.stateDirty = true;
-  }
-  if (__srvCtx.stateDirty) {
-    __srvCtx.stateDirty = false;
-    schedule(5e3);
+  };
+
+  if (doFull) {
+    fullScanPending = false;
+    dirtyTables.clear();
+    dirtyKvKeys.clear();
+    await runWithFullBarrier(exec);
+  } else {
+    for (const t of snapTables) dirtyTables.delete(t);
+    for (const k of snapKvKeys) dirtyKvKeys.delete(k);
+    const lockKeys: string[] = [];
+    for (const t of snapTables) lockKeys.push(`tbl:${t}`);
+    for (const k of snapKvKeys) lockKeys.push(`kv:${k}`);
+    await runWithLocks(lockKeys, exec);
   }
 }
 function enqueueRunState(): Promise<void> {
-  const prev = __srvCtx.stateRunning || Promise.resolve();
-  const next = prev.catch(() => {}).then(() => runState());
-  __srvCtx.stateRunning = next.finally(() => {
-    if (__srvCtx.stateRunning === next) __srvCtx.stateRunning = null;
+  const next = runState();
+  const tracked = next.catch(() => {});
+  __srvCtx.stateRunning = tracked.finally(() => {
+    if (__srvCtx.stateRunning === tracked) __srvCtx.stateRunning = null;
   });
   return __srvCtx.stateRunning;
 }
@@ -1062,47 +1168,75 @@ function pgQueueState(get, immediate = false, dirtyKeys?: string | string[] | Se
   schedule(STATE_DELAY_MS);
 }
 
+function runWithLocks(lockKeys: string[], fn: () => Promise<any>): Promise<any> {
+  const sorted = Array.from(new Set(lockKeys)).sort();
+  const waitList: Promise<any>[] = [];
+  if (fullScanBarrier) waitList.push(fullScanBarrier);
+  for (const k of sorted) {
+    const prev = tableWriteChains.get(k);
+    if (prev) waitList.push(prev);
+  }
+  const run = (waitList.length ? Promise.allSettled(waitList) : Promise.resolve()).then(fn);
+  const tracked = run.catch(() => {});
+  for (const k of sorted) {
+    tableWriteChains.set(k, tracked);
+    tracked.finally(() => {
+      if (tableWriteChains.get(k) === tracked) tableWriteChains.delete(k);
+    });
+  }
+  return run;
+}
+
+function runWithFullBarrier(fn: () => Promise<any>): Promise<any> {
+  const waitList: Promise<any>[] = Array.from(tableWriteChains.values());
+  if (fullScanBarrier) waitList.push(fullScanBarrier);
+  const run = (waitList.length ? Promise.allSettled(waitList) : Promise.resolve()).then(fn);
+  const tracked = run.catch(() => {});
+  fullScanBarrier = tracked;
+  tracked.finally(() => {
+    if (fullScanBarrier === tracked) fullScanBarrier = null;
+  });
+  return run;
+}
+
 async function pgFlushTargets(db2: any, target: { tables?: Set<string>; kvKeys?: Set<string>; full?: boolean }) {
   if (!pgActive) {
     if (pgRequired) throw new Error("PostgreSQL недоступен — изменение не сохранено");
     return { upserts: 0, deletes: 0 };
   }
-  const prev = __srvCtx.stateRunning || Promise.resolve();
-  let result = { upserts: 0, deletes: 0 };
-  const exec = async () => {
-    const doFull = !!target.full || lastSynced.size === 0;
-    const snapTables = new Set(target.tables || []);
-    const snapKvKeys = new Set(target.kvKeys || []);
-    if (!doFull && !snapTables.size && !snapKvKeys.size) return;
-    if (doFull) {
+  const doFull = !!target.full || lastSynced.size === 0;
+  const snapTables = new Set(target.tables || []);
+  const snapKvKeys = new Set(target.kvKeys || []);
+  if (!doFull && !snapTables.size && !snapKvKeys.size) return { upserts: 0, deletes: 0 };
+
+  if (doFull) {
+    return runWithFullBarrier(async () => {
       fullScanPending = false;
       dirtyTables.clear();
       dirtyKvKeys.clear();
       try {
-        result = await syncState(db2, false);
+        return await syncState(db2, false);
       } catch (e) {
         fullScanPending = true;
         throw e;
       }
-    } else {
-      for (const t of snapTables) dirtyTables.delete(t);
-      for (const k of snapKvKeys) dirtyKvKeys.delete(k);
-      try {
-        result = await syncState(db2, false, { tables: snapTables, kvKeys: snapKvKeys });
-      } catch (e) {
-        for (const t of snapTables) dirtyTables.add(t);
-        for (const k of snapKvKeys) dirtyKvKeys.add(k);
-        throw e;
-      }
+    });
+  }
+
+  const lockKeys: string[] = [];
+  for (const t of snapTables) lockKeys.push(`tbl:${t}`);
+  for (const k of snapKvKeys) lockKeys.push(`kv:${k}`);
+  return runWithLocks(lockKeys, async () => {
+    for (const t of snapTables) dirtyTables.delete(t);
+    for (const k of snapKvKeys) dirtyKvKeys.delete(k);
+    try {
+      return await syncState(db2, false, { tables: snapTables, kvKeys: snapKvKeys });
+    } catch (e) {
+      for (const t of snapTables) dirtyTables.add(t);
+      for (const k of snapKvKeys) dirtyKvKeys.add(k);
+      throw e;
     }
-  };
-  const next = prev.catch(() => {}).then(exec);
-  const tracked = next.catch(() => {});
-  __srvCtx.stateRunning = tracked.finally(() => {
-    if (__srvCtx.stateRunning === tracked) __srvCtx.stateRunning = null;
   });
-  await next;
-  return result;
 }
 
 var DURABLE_SKIP_RE = /^\/api\/(?:login|logout|presence|live(?:\/|$)|analytics\/ping|ads\/track|metrics|health|state)/i;
@@ -1130,9 +1264,14 @@ function durableHttpSaveMiddleware(req: any, res: any, next: any) {
       .catch((e: any) => {
         console.error("PostgreSQL: ошибка сохранения HTTP-запроса", req.method, req.path, e?.message || e);
         __srvCtx.stabilityCtrl?.recordDatabaseError(`HTTP ${req.method} ${req.path}`, e);
+        try {
+          rollbackTargetsFromLastSynced(targetDb, store);
+        } catch (rbErr: any) {
+          console.error("PostgreSQL: ошибка отката памяти после сбоя:", rbErr?.message || rbErr);
+        }
         if (!res.headersSent) {
           res.status(503);
-          origJson({ ok: 0, error: "Не удалось сохранить изменения в PostgreSQL — повторите попытку позже." });
+          origJson({ ok: 0, error: "Не удалось сохранить изменения в PostgreSQL — изменения отменены, повторите попытку позже." });
         }
       });
     return res;
